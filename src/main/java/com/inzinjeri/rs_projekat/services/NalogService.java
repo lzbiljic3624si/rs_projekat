@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 @Transactional
 public class NalogService {
+    // Student i profesor imaju svoj profil, a Korisnik čuva podatke za prijavu i ulogu.
     // shortcut: zajednicka lozinka je za demonstraciju; pre produkcije uvesti pojedinacne lozinke.
     private static final String POCETNA_LOZINKA = "lozinka123";
     private static final Pattern INDEKS = Pattern.compile("([0-9]{1,6})/([0-9]{4})");
@@ -38,6 +39,7 @@ public class NalogService {
     private final PrijavljenStudentRepository prijavljenStudentRepository;
     private final PredajePredmetRepository predajePredmetRepository;
 
+    /** Kreira profil studenta i povezani nalog za prijavu. */
     public Student dodajStudenta(StudentRequest request) {
         String brIndeksa = normalizujIndeks(request);
         int broj = Integer.parseInt(brIndeksa.substring(0, brIndeksa.indexOf('/')));
@@ -63,6 +65,7 @@ public class NalogService {
         student.setEmail(email);
         student.setPasswordHash(passwordEncoder.encode(POCETNA_LOZINKA));
 
+        // Oba zapisa nastaju u istoj transakciji; greška baze poništava kreiranje.
         try {
             student = studentRepository.saveAndFlush(student);
             Korisnik korisnik = new Korisnik();
@@ -77,6 +80,7 @@ public class NalogService {
         }
     }
 
+    /** Kreira profil profesora i povezani nalog za prijavu. */
     public Profesor dodajProfesora(ProfesorRequest request) {
         String email = ParseUtils.profesorEmail(request.getIme(), request.getPrezime(), this::emailZauzet);
         if (email == null || email.length() > 254) {
@@ -116,6 +120,7 @@ public class NalogService {
 
     @Transactional(readOnly = true)
     public Student student(Long id, Authentication auth) {
+        // Profesor može da vidi svakog studenta, a student samo svoj profil.
         boolean profesor = auth.getAuthorities().stream()
                 .anyMatch(authority -> "ROLE_PROFESOR".equals(authority.getAuthority()));
         if (!profesor && !mojStudent(auth).getId().equals(id)) {
@@ -133,6 +138,7 @@ public class NalogService {
     public Student izmeniStudenta(Long id, StudentRequest request) {
         Student student = student(id);
         String indeks = normalizujIndeks(request);
+        // Postojeći indeks je dozvoljen samo ako pripada studentu koji se menja.
         if (studentRepository.pronadjiPoBrojuIndeksa(indeks)
                 .filter(drugi -> !id.equals(drugi.getId())).isPresent()) {
             throw new ConflictException("Student sa tim indeksom vec postoji");
@@ -147,9 +153,11 @@ public class NalogService {
 
     public void obrisiStudenta(Long id) {
         Student student = student(id);
+        // Ne brišemo studenta dok postoje njegovi radovi ili prijave.
         if (radRepository.existsByStudent_Id(id) || prijavljenStudentRepository.existsByStudent_Id(id)) {
             throw new ConflictException("Student ima radove ili prijave");
         }
+        // Nalog se uklanja pre profila zbog veze između ta dva zapisa.
         korisnikRepository.findByStudent_Id(id).ifPresent(korisnikRepository::delete);
         korisnikRepository.flush();
         studentRepository.delete(student);
@@ -182,6 +190,7 @@ public class NalogService {
 
     public void obrisiProfesora(Long id) {
         Profesor profesor = profesor(id);
+        // Profesor prvo mora da bude uklonjen sa predmeta koje predaje.
         if (predajePredmetRepository.existsByProfesor_Id(id)) {
             throw new ConflictException("Profesor je dodeljen predmetima");
         }
@@ -215,6 +224,7 @@ public class NalogService {
             throw new ConflictException("Email je vec zauzet");
         }
         nalog.setEmail(email);
+        // Email za prijavu mora da ostane isti kao email na profilu.
         if (nalog.getStudent() != null) {
             nalog.getStudent().setEmail(email);
         }
@@ -230,6 +240,7 @@ public class NalogService {
     }
 
     private String normalizujIndeks(StudentRequest request) {
+        // Uklanja vodeće nule iz broja i proverava da godina odgovara godini upisa.
         Matcher indeks = INDEKS.matcher(request.getBrIndeksa().trim());
         if (!indeks.matches() || Integer.parseInt(indeks.group(1)) == 0
                 || Integer.parseInt(indeks.group(2)) != request.getGodUpisa()) {
@@ -239,6 +250,7 @@ public class NalogService {
     }
 
     private boolean emailZauzet(String email) {
+        // Provera obuhvata naloge i oba tipa profila; poređenje ne razlikuje velika slova.
         return korisnikRepository.existsByEmailIgnoreCase(email)
                 || profesorRepository.existsByEmailIgnoreCase(email)
                 || studentRepository.existsByEmailIgnoreCase(email);

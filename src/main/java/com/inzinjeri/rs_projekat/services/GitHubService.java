@@ -51,6 +51,7 @@ public class GitHubService {
         this(owner, token, productionClient());
     }
 
+    // Dozvoljava testovima da ubace kontrolisani HTTP klijent.
     GitHubService(String owner, String token, RestClient client) {
         this.owner = owner == null ? "" : owner.trim();
         this.token = token == null ? "" : token.trim();
@@ -62,6 +63,7 @@ public class GitHubService {
                 .build();
     }
 
+    // Postavlja GitHub adresu i vremenska ogranicenja za stvarne HTTP pozive.
     private static RestClient productionClient() {
         HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                 .followRedirects(HttpClient.Redirect.NEVER).build();
@@ -70,20 +72,24 @@ public class GitHubService {
         return RestClient.builder().baseUrl("https://api.github.com").requestFactory(factory).build();
     }
 
+    // Proverava da li su repo i njegova podrazumevana grana dostupni.
     public void verifyRepository(String repo) {
         String branch = repositoryBranch(repo);
         head(repo, branch);
     }
 
+    // Vraca SHA trenutno poslednjeg commita na podrazumevanoj grani.
     public String head(String repo) {
         return head(repo, repositoryBranch(repo));
     }
 
+    // Lista sadrzaj foldera iz tacno zadatog commita.
     public List<TreeEntry> tree(String repo, String commit, String folder) {
         repositoryBranch(repo);
         return treeAt(repo, commit, folder);
     }
 
+    // Cita fajl iz zadate verzije i vraca njegov sadrzaj i SHA.
     public FileContent read(String repo, String commit, String folder, String path) {
         repositoryBranch(repo);
         path = GitHubFiles.path(path);
@@ -91,6 +97,7 @@ public class GitHubService {
         return readBlob(repo, commit, file(entries, path));
     }
 
+    // Pakuje fajlove jednog rada iz sacuvane verzije u ZIP.
     public byte[] archive(String repo, String commit, String folder) {
         repositoryBranch(repo);
         List<TreeEntry> entries = treeAt(repo, commit, folder);
@@ -103,7 +110,7 @@ public class GitHubService {
                 total += bytes.length;
                 if (total > GitHubFiles.MAX_TOTAL_BYTES) throw limit();
                 ZipEntry zipped = new ZipEntry(entry.path());
-                zipped.setTime(0);
+                zipped.setTime(0); // Ista arhiva ima isti vremenski podatak pri svakom preuzimanju.
                 zip.putNextEntry(zipped);
                 zip.write(bytes);
                 zip.closeEntry();
@@ -115,6 +122,7 @@ public class GitHubService {
         }
     }
 
+    // Pakuje vise radova u jedan ZIP i cuva njihove putanje unutar arhive.
     public byte[] archiveMany(List<ArchiveSource> sources){
 
         if(sources == null || sources.isEmpty()){
@@ -225,6 +233,7 @@ public class GitHubService {
         }
     }
 
+    // Objavljuje folder; expectedCommit stiti postojeci rad od pregazivanja tudjih izmena.
     public String publish(String repo, String folder, List<UploadFile> files, String expectedCommit) {
         String branch = repositoryBranch(repo);
         folder = GitHubFiles.path(folder);
@@ -260,6 +269,7 @@ public class GitHubService {
         throw new GitHubException(409, "Repozitorijum se istovremeno menja. Pokusaj ponovo");
     }
 
+    // Menja tekstualni fajl samo ako njegov SHA jos odgovara verziji koju je korisnik ucitao.
     public String edit(String repo, String folder, String path, String previousBlobSha, String text) {
         String branch = repositoryBranch(repo);
         folder = GitHubFiles.path(folder);
@@ -294,6 +304,7 @@ public class GitHubService {
         throw new GitHubException(409, "Repozitorijum se istovremeno menja. Ucitaj fajl i pokusaj ponovo");
     }
 
+    // Ogranicava pristup na podeseni GitHub nalog i privatne repozitorijume.
     private String repositoryBranch(String repo) {
         if (owner.isBlank() || token.isBlank()) {
             throw new GitHubException(503, "GitHub nije podesen: potrebni su GITHUB_OWNER i GITHUB_TOKEN");
@@ -315,6 +326,7 @@ public class GitHubService {
         return branch;
     }
 
+    // Cita vrh grane i daje jasnu gresku ako repo jos nema pocetni commit.
     private String head(String repo, String branch) {
         try {
             return sha(request(repo, HttpMethod.GET, "git/ref/heads/" + branch, null, false)
@@ -327,11 +339,13 @@ public class GitHubService {
         }
     }
 
+    // Iz commita uzima SHA korenskog stabla fajlova.
     private String commitTree(String repo, String commit) {
         return sha(request(repo, HttpMethod.GET, "git/commits/" + sha(commit), null, false)
                 .path("tree").path("sha").asString(""));
     }
 
+    // Prati segmente putanje kroz Git stabla do trazenog foldera.
     private String folderTree(String repo, String root, String folder) {
         String current = root;
         for (String segment : GitHubFiles.path(folder).split("/")) {
@@ -353,12 +367,14 @@ public class GitHubService {
         return current;
     }
 
+    // Razresava folder u zadatom commitu, pa cita njegove stavke.
     private List<TreeEntry> treeAt(String repo, String commit, String folder) {
         String folderSha = folderTree(repo, commitTree(repo, commit), folder);
         if (folderSha == null) throw new GitHubException(404, "Folder ne postoji u trazenoj verziji");
         return entries(repo, folderSha);
     }
 
+    // Cita celo podstablo i odbija nepodrzane stavke, duplikate i prevelike radove.
     private List<TreeEntry> entries(String repo, String folderSha) {
         JsonNode response = request(repo, HttpMethod.GET, "git/trees/" + folderSha + "?recursive=1", null, false);
         checkTree(response);
@@ -392,6 +408,7 @@ public class GitHubService {
         return List.copyOf(entries);
     }
 
+    // Dekodira Git blob i proverava da sadrzaj odgovara prijavljenoj velicini.
     private FileContent readBlob(String repo, String commit, TreeEntry entry) {
         JsonNode response = request(repo, HttpMethod.GET, "git/blobs/" + entry.sha(), null, false);
         if (!"base64".equals(response.path("encoding").asString())) throw malformed();
@@ -406,20 +423,24 @@ public class GitHubService {
         return new FileContent(entry.path(), entry.sha(), commit, content, !GitHubFiles.isText(content));
     }
 
+    // Nalazi obican fajl po putanji ili prijavljuje da ga nema.
     private TreeEntry file(List<TreeEntry> entries, String path) {
         return entries.stream().filter(e -> "blob".equals(e.type()) && path.equals(e.path()))
                 .findFirst().orElseThrow(() -> new GitHubException(404, "Fajl ne postoji u trazenoj verziji"));
     }
 
+    // Salje sadrzaj kao Git blob; vraceni SHA se koristi pri pravljenju stabla.
     private String writeBlob(String repo, byte[] content) {
         return responseSha(request(repo, HttpMethod.POST, "git/blobs",
                 Map.of("encoding", "base64", "content", Base64.getEncoder().encodeToString(content)), false));
     }
 
+    // Pravi opis obicnog fajla koji Git API ocekuje u zahtevu za stablo.
     private Map<String, Object> blobEntry(String path, String blob) {
         return Map.of("path", path, "mode", "100644", "type", "blob", "sha", blob);
     }
 
+    // Umece novo stablo foldera, pravi commit i bez prisilnog upisa pomera granu.
     private String commitFolder(String repo, String branch, String parent, String root, String folder, String replacement) {
         String newRoot = responseSha(request(repo, HttpMethod.POST, "git/trees",
                 Map.of("base_tree", root, "tree", List.of(
@@ -430,6 +451,7 @@ public class GitHubService {
         return commit;
     }
 
+    // Proverava broj, putanje i ukupnu velicinu fajlova pre slanja na GitHub.
     private void validateUpload(List<UploadFile> files) {
         if (files == null || files.isEmpty() || files.size() > GitHubFiles.MAX_FILES) {
             throw new GitHubException(400, "Objava mora imati izmedju 1 i 200 fajlova");
@@ -446,6 +468,7 @@ public class GitHubService {
         rejectFileParents(paths, paths, 400);
     }
 
+    // Odbija putanju koja bi morala biti i fajl i roditeljski folder.
     private void rejectFileParents(Set<String> paths, Set<String> filePaths, int status) {
         for (String path : paths) {
             int slash = path.indexOf('/');
@@ -458,6 +481,7 @@ public class GitHubService {
         }
     }
 
+    // Pretvara tekst u UTF-8 i odbija neispravan ili prevelik sadrzaj.
     private byte[] textBytes(String text) {
         if (text == null) throw new GitHubException(400, "Nedostaje tekst fajla");
         try {
@@ -472,21 +496,25 @@ public class GitHubService {
         }
     }
 
+    // Nepotpuno GitHub stablo ne sme da se koristi kao potpuna lista fajlova.
     private void checkTree(JsonNode response) {
         if (response.path("truncated").asBoolean() || !response.path("tree").isArray()) {
             throw new GitHubException(502, "GitHub nije vratio potpuno stablo fajlova");
         }
     }
 
+    // Iz GitHub odgovora uzima i proverava SHA novog objekta.
     private String responseSha(JsonNode response) {
         return sha(response.path("sha").asString(""));
     }
 
+    // Prihvata SHA-1 i SHA-256 zapise Git objekata.
     private String sha(String value) {
         if (value == null || !value.matches("(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")) throw malformed();
         return value;
     }
 
+    // Zajednicki HTTP poziv: ogranicava odgovor i prevodi GitHub greske u greske aplikacije.
     private JsonNode request(String repo, HttpMethod method, String suffix, Object body, boolean refUpdate) {
         try {
             RestClient.RequestBodySpec request = client.method(method).uri("/repos/" + repo + (suffix.isEmpty() ? "" : "/" + suffix));
@@ -494,6 +522,7 @@ public class GitHubService {
             return request.exchange((httpRequest, response) -> {
                 int status = response.getStatusCode().value();
                 if (status < 200 || status >= 300) {
+                    // Konflikt pomeranja grane vraca se pozivaocu da ponovo proveri stanje.
                     if (refUpdate && (status == 409 || status == 422)) throw new RefConflict();
                     if (status == 429 || "0".equals(response.getHeaders().getFirst("X-RateLimit-Remaining"))
                             || response.getHeaders().getFirst("Retry-After") != null) {
@@ -524,13 +553,16 @@ public class GitHubService {
         }
     }
 
+    // Jedinstvena greska za neispravan odgovor GitHub-a ili SHA.
     private GitHubException malformed() {
         return new GitHubException(502, "GitHub je vratio neispravan odgovor ili nedostaje sacuvana verzija");
     }
 
+    // Jedinstvena greska za prekoracena ogranicenja fajlova i arhive.
     private GitHubException limit() {
         return new GitHubException(413, "Projekat prelazi granicu od 200 fajlova, 2 MiB po fajlu ili 10 MiB ukupno");
     }
 
+    // Signal za ponovni pokusaj kada se grana pomeri tokom upisa.
     private static final class RefConflict extends RuntimeException {}
 }

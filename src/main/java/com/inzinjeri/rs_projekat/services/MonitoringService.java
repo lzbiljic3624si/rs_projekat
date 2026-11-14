@@ -22,16 +22,22 @@ public class MonitoringService {
     private final PrijavljenStudentRepository prijave;
     private final RadRepository radovi;
 
+    /** Priprema pregled prijavljenih studenata i napretka njihovih radova za jedan termin. */
     @Transactional(readOnly = true)
     public MonitoringResponse zaTermin(Long terminId) {
+        // Nepostojeći termin prijavljujemo i kada za njega nema prijava ni radova.
         termini.findById(terminId)
                 .orElseThrow(() -> new ResourceNotFoundException("Termin ne postoji"));
 
+        // Ključ je ID studenta: svaki prijavljeni student ulazi u pregled samo jednom.
+        // LinkedHashMap čuva redosled u kome su prijave pronađene.
         Map<Long, StudentNaTerminu> studenti = new LinkedHashMap<>();
         prijave.findByGrupa_Termin_Id(terminId).forEach(prijava ->
                 studenti.putIfAbsent(prijava.getStudent().getId(),
                         new StudentNaTerminu(EntityMappers.toResponse(prijava.getStudent()), null)));
 
+        // Ako student ima više radova, prikazuje se njegov najdalji status:
+        // PREUZET -> PREDAT -> OCENJEN. Rad bez prijavljenog studenta se preskače.
         radovi.findByZadatak_Grupa_Termin_Id(terminId).forEach(rad -> {
             Long studentId = rad.getStudent().getId();
             StudentNaTerminu prethodni = studenti.get(studentId);
@@ -41,6 +47,8 @@ public class MonitoringService {
             }
         });
 
+        // Brojači predstavljaju studente, a ne pojedinačne radove.
+        // "Predali" uključuje i ocenjene, dok "još rade" obuhvata samo PREUZET.
         var lista = studenti.values().stream().toList();
         int preuzeli = (int) lista.stream().filter(s -> s.status() != null).count();
         int predali = (int) lista.stream().filter(s -> s.status() == StatusRada.PREDAT

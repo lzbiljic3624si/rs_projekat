@@ -14,11 +14,13 @@ public class Korisnik {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /// OVO JE VISAK
     @Column(nullable = false, unique = true)
     private String email;
 
     @Column(nullable = false)
     private String passwordHash;
+    /// DO OVDE
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
