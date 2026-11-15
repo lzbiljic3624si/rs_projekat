@@ -77,7 +77,7 @@ public class Seeder implements CommandLineRunner {
         for (int i = 1; i <= 5; i++) {
             Rok r = new Rok();
             r.setNaziv(rokovi[i - 1]);
-            r.setSkolskaGodina(i == 5 ? 2026 : 2025);
+            r.setSkolskaGodina(i == 5 ? 2026 : 2027);
             rokList.add(rokRepository.save(r));
         }
 
