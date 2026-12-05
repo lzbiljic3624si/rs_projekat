@@ -1,0 +1,200 @@
+<header class="app-bar">
+  <div class="container app-bar-inner">
+    <span class="app-name">Monitoring ispita</span>
+    <button type="button" class="btn btn-outline-secondary" (click)="sesija.odjavi()">
+      Odjavi se
+    </button>
+  </div>
+</header>
+
+<main class="container dashboard">
+  <h1 #naslov tabindex="-1">Pregled po učionici</h1>
+  <p class="text-secondary mb-4">Izaberite učionicu i termin koji nadgledate.</p>
+
+  <section class="surface selection" aria-label="Izbor učionice i termina">
+    <div class="selection-fields">
+      <div>
+        <label for="ucionica" class="form-label">Učionica</label>
+        <select
+          id="ucionica"
+          #ucionica
+          class="form-select"
+          [value]="ucionicaId()"
+          [disabled]="!ucionice.hasValue()"
+          (change)="ucionicaId.set(ucionica.value)"
+        >
+          <option value="">Izaberite učionicu</option>
+          @if (ucionice.hasValue()) {
+            @for (stavka of ucionice.value(); track stavka.id) {
+              <option [value]="stavka.id">{{ stavka.naziv }}</option>
+            }
+          }
+        </select>
+      </div>
+      <div>
+        <label for="predmet" class="form-label">Predmet</label>
+        <select
+          id="predmet"
+          #predmet
+          class="form-select"
+          [value]="predmetId()"
+          [disabled]="!predmeti().length"
+          (change)="predmetId.set(predmet.value)"
+        >
+          <option value="">Izaberite predmet</option>
+          @for (stavka of predmeti(); track stavka.id) {
+            <option [value]="stavka.id">{{ stavka.naziv }}</option>
+          }
+        </select>
+      </div>
+      <div>
+        <label for="rok" class="form-label">Ispitni rok</label>
+        <select
+          id="rok"
+          #rok
+          class="form-select"
+          [value]="rokId()"
+          [disabled]="!rokovi.hasValue()"
+          (change)="rokId.set(rok.value)"
+        >
+          <option value="">Izaberite rok</option>
+          @if (rokovi.hasValue()) {
+            @for (stavka of rokovi.value(); track stavka.id) {
+              <option [value]="stavka.id">{{ stavka.naziv }} · {{ stavka.skolskaGodina }}</option>
+            }
+          }
+        </select>
+      </div>
+      <div>
+        <label for="termin" class="form-label">Termin</label>
+        <select
+          id="termin"
+          #termin
+          class="form-select"
+          [value]="terminId()"
+          [disabled]="!terminiUcionice().length"
+          (change)="terminId.set(termin.value)"
+        >
+          <option value="">Izaberite termin</option>
+          @for (stavka of terminiUcionice(); track stavka.id) {
+            <option [value]="stavka.id">
+              {{ stavka.datum | date: 'dd.MM.yyyy.' }} · {{ stavka.vremePocetka.slice(0, 5) }}–{{
+                stavka.vremeKraja.slice(0, 5)
+              }}
+            </option>
+          }
+        </select>
+      </div>
+    </div>
+
+    @if (greskaIzbora()) {
+      <p class="mt-3 mb-2" role="alert">Učitavanje izbora nije uspelo.</p>
+      <button type="button" class="btn btn-outline-secondary" (click)="ponoviUcitavanjeIzbora()">
+        Pokušaj ponovo
+      </button>
+    } @else if (izboriSeUcitavaju()) {
+      <p class="mt-3 mb-0 text-secondary" role="status">Učitavanje izbora…</p>
+    } @else if (!ucionice.value()?.length) {
+      <p class="mt-3 mb-0 text-secondary">Nema unetih učionica.</p>
+    } @else if (!predmeti().length) {
+      <p class="mt-3 mb-0 text-secondary">Nalogu još nije dodeljen nijedan predmet.</p>
+    } @else if (!rokovi.value()?.length) {
+      <p class="mt-3 mb-0 text-secondary">Nema unetih ispitnih rokova.</p>
+    } @else if (ucionicaId() && predmetId() && rokId()) {
+      @if (termini.error()) {
+        <p class="mt-3 mb-2" role="alert">Učitavanje termina nije uspelo.</p>
+        <button type="button" class="btn btn-outline-secondary" (click)="termini.reload()">
+          Pokušaj ponovo
+        </button>
+      } @else if (termini.isLoading()) {
+        <p class="mt-3 mb-0 text-secondary" role="status">Učitavanje termina…</p>
+      } @else if (!terminiUcionice().length) {
+        <p class="mt-3 mb-0 text-secondary" role="status">
+          U ovoj učionici nema termina za izabrani predmet i rok.
+        </p>
+      }
+    }
+  </section>
+
+  @if (terminId()) {
+    <section class="surface results" aria-labelledby="naslov-napretka">
+      <div class="results-header">
+        <div>
+          <h2 id="naslov-napretka">Napredak studenata</h2>
+          <p class="text-secondary mb-0">Automatsko osvežavanje na 15 sekundi.</p>
+        </div>
+        <button
+          type="button"
+          class="btn btn-outline-secondary"
+          [disabled]="monitoring.isLoading()"
+          (click)="monitoring.reload()"
+        >
+          {{ monitoring.isLoading() ? 'Osvežavanje…' : 'Osveži podatke' }}
+        </button>
+      </div>
+
+      @if (monitoring.hasValue()) {
+        @let podaci = monitoring.value();
+        <dl class="counts">
+          <div>
+            <dt>Prijavljeni</dt>
+            <dd>{{ podaci.ukupnoPrijavljenih }}</dd>
+          </div>
+          <div>
+            <dt>Preuzeli</dt>
+            <dd>{{ podaci.preuzeli }}</dd>
+          </div>
+          <div>
+            <dt>Još rade</dt>
+            <dd>{{ podaci.josRade }}</dd>
+          </div>
+          <div>
+            <dt>Predali</dt>
+            <dd>{{ podaci.predali }}</dd>
+          </div>
+          <div>
+            <dt>Pregledani</dt>
+            <dd>{{ podaci.pregledani }}</dd>
+          </div>
+        </dl>
+        @if (podaci.studenti.length) {
+          <table class="student-table">
+            <caption class="visually-hidden">
+              Studenti prijavljeni za izabrani termin
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">Student</th>
+                <th scope="col">Indeks</th>
+                <th scope="col">Status rada</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (red of podaci.studenti; track red.student.id) {
+                <tr>
+                  <th scope="row">{{ red.student.ime }} {{ red.student.prezime }}</th>
+                  <td>{{ red.student.smer }} {{ red.student.brIndeksa }}</td>
+                  <td>
+                    <span class="work-status" [attr.data-status]="red.status">
+                      {{ red.status ? statusRada[red.status] : 'Nije preuzeo' }}
+                    </span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        } @else {
+          <p class="results-message text-secondary mb-0">
+            Za ovaj termin nema prijavljenih studenata.
+          </p>
+        }
+      } @else if (monitoring.error()) {
+        <p class="results-message text-danger mb-0" role="alert">{{ greskaMonitoringa() }}</p>
+      } @else {
+        <p class="results-message text-secondary mb-0" role="status">
+          Učitavanje napretka studenata…
+        </p>
+      }
+    </section>
+  }
+</main>

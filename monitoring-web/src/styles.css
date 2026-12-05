@@ -1,1 +1,224 @@
-/* You can add global styles to this file, and also import other style files */
+:root {
+  --page: #f2f5f9;
+  --ink: #172534;
+  --line: #d9e1e9;
+  --accent: #174b80;
+  --bs-body-bg: var(--page);
+  --bs-body-color: var(--ink);
+  --bs-secondary-rgb: 77, 95, 114;
+}
+
+body {
+  margin: 0;
+}
+
+h1,
+h2 {
+  font-weight: 680;
+  letter-spacing: -0.025em;
+}
+
+h1 {
+  font-size: 2rem;
+}
+h2 {
+  font-size: 1.3rem;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid var(--accent) !important;
+  outline-offset: 3px;
+}
+
+h1[tabindex='-1']:focus {
+  outline: none;
+}
+
+.btn {
+  min-height: 44px;
+  font-weight: 600;
+}
+
+.btn-primary {
+  --bs-btn-bg: var(--accent);
+  --bs-btn-border-color: var(--accent);
+  --bs-btn-hover-bg: #113a66;
+  --bs-btn-hover-border-color: #113a66;
+  --bs-btn-active-bg: #113a66;
+  --bs-btn-active-border-color: #113a66;
+  --bs-btn-disabled-bg: #486786;
+  --bs-btn-disabled-border-color: #486786;
+}
+
+.btn-outline-secondary {
+  --bs-btn-color: #30485f;
+  --bs-btn-border-color: #9eafbf;
+  --bs-btn-hover-bg: #30485f;
+  --bs-btn-hover-border-color: #30485f;
+  --bs-btn-active-bg: #30485f;
+  --bs-btn-active-border-color: #30485f;
+}
+
+.form-label {
+  margin-bottom: 0.4rem;
+  font-weight: 600;
+}
+
+.form-control,
+.form-select {
+  min-height: 44px;
+  background-color: #fff;
+  border-color: #9eafbf;
+}
+
+.form-select:disabled {
+  background-color: #f2f5f9;
+}
+
+.login-layout {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+}
+
+.login-panel,
+.surface {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.login-panel {
+  width: min(100%, 28rem);
+  padding: 2rem;
+}
+
+.app-bar {
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+}
+
+.app-bar-inner,
+.results-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.app-bar-inner {
+  padding-block: 0.75rem;
+}
+.app-name {
+  font-weight: 700;
+}
+.dashboard {
+  padding-block: 2rem 3rem;
+}
+.selection,
+.results-header,
+.results-message {
+  padding: 1.25rem;
+}
+.results {
+  margin-top: 1.25rem;
+}
+
+.selection-fields {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.counts {
+  margin: 0;
+  padding: 1rem 1.25rem;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.75rem;
+  background: #edf3f9;
+}
+
+.counts dt,
+.student-table thead {
+  color: #41566c;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.counts dd {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.student-table {
+  width: 100%;
+}
+
+.student-table th,
+.student-table td {
+  padding: 0.75rem 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.student-table tr {
+  border-bottom: 1px solid var(--line);
+}
+
+.student-table tbody tr:last-child {
+  border: 0;
+}
+.student-table tbody th {
+  font-weight: 600;
+}
+
+.work-status {
+  display: inline-block;
+  border-radius: 5px;
+  padding: 0.25rem 0.5rem;
+  background: #edf0f3;
+  color: #41566c;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.work-status[data-status='PREUZET'] {
+  background: #e8f1fc;
+  color: #174b80;
+}
+.work-status[data-status='PREDAT'],
+.work-status[data-status='OCENJEN'] {
+  background: #e7f4ed;
+  color: #23593e;
+}
+
+@media (max-width: 991px) {
+  .selection-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 575px) {
+  h1 {
+    font-size: 1.625rem;
+  }
+  .selection-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .counts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .student-table th,
+  .student-table td {
+    padding-inline: 0.5rem;
+  }
+  .student-table th:first-child {
+    padding-inline-start: 0.75rem;
+  }
+}

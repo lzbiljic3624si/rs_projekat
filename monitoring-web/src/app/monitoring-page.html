@@ -1,0 +1,41 @@
+@if (sesija.aktivna()) {
+  <app-monitoring-dashboard />
+} @else {
+  <main class="login-layout">
+    <section class="login-panel" aria-labelledby="naslov-prijave">
+      <h1 id="naslov-prijave" #naslovPrijave tabindex="-1">Monitoring ispita</h1>
+      <p class="text-secondary mb-4">
+        Prijavite se profesorskim nalogom za pregled napretka studenata.
+      </p>
+
+      <form (submit)="prijavi($event)">
+        <div class="mb-3">
+          <label for="email" class="form-label">Mejl</label>
+          <input
+            id="email"
+            type="email"
+            autocomplete="username"
+            class="form-control"
+            [formField]="prijava.email"
+          />
+        </div>
+        <div class="mb-4">
+          <label for="lozinka" class="form-label">Lozinka</label>
+          <input
+            id="lozinka"
+            type="password"
+            autocomplete="current-password"
+            class="form-control"
+            [formField]="prijava.lozinka"
+          />
+        </div>
+        @if (sesija.poruka(); as poruka) {
+          <p class="alert alert-warning" role="alert">{{ poruka }}</p>
+        }
+        <button type="submit" class="btn btn-primary w-100" [disabled]="slanje()">
+          {{ slanje() ? 'Prijava je u toku…' : 'Prijavi se' }}
+        </button>
+      </form>
+    </section>
+  </main>
+}
