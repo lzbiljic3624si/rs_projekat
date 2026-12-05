@@ -10,6 +10,10 @@ docs/
 .env.*
 !.env.example
 
+# Local tooling
+/.codex/
+/.mcp.json
+
 # Angular CLI AI tooling
 /monitoring-web/.codex/
 /monitoring-web/.mcp.json
@@ -43,3 +47,9 @@ build/
 
 ### VS Code ###
 .vscode/
+
+# Logs and OS files
+*.log
+*.log.*
+.DS_Store
+Thumbs.db
