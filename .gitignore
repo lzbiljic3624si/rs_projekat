@@ -7,6 +7,14 @@ target/
 GITHUB.md
 docs/
 .env
+.env.*
+!.env.example
+
+# Angular CLI AI tooling
+/monitoring-web/.codex/
+/monitoring-web/.mcp.json
+/monitoring-web/AGENTS.md
+/monitoring-web/CLAUDE.md
 
 ### STS ###
 .apt_generated
