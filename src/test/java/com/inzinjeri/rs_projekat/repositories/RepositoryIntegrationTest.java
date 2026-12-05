@@ -4,6 +4,7 @@ import com.inzinjeri.rs_projekat.controllers.request.GrupaRequest;
 import com.inzinjeri.rs_projekat.exceptions.ConflictException;
 import com.inzinjeri.rs_projekat.model.*;
 import com.inzinjeri.rs_projekat.services.RasporedService;
+import com.inzinjeri.rs_projekat.utils.EntityMappers;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +13,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -92,6 +94,23 @@ class RepositoryIntegrationTest {
         assertFalse(predavanja.existsByProfesor_IdAndPredmet_Id(profesor.getId(), python.getId()));
         assertFalse(predavanja.existsByProfesor_IdAndPredmet_IdAndIdNot(profesor.getId(), java.getId(), veza.getId()));
         assertTrue(predavanja.existsByProfesor_IdAndPredmet_IdAndIdNot(profesor.getId(), java.getId(), -1L));
+    }
+
+    @Test
+    void brojMestaSeCitaIzBazeIVracaUOdgovoru() {
+        Ucionica saBrojemMesta = ucionica("Lab A");
+        Ucionica bezBrojaMesta = ucionica("Lab B");
+        em.flush();
+        em.createNativeQuery("UPDATE ucionica SET broj_mesta = 24 WHERE id = :id")
+                .setParameter("id", saBrojemMesta.getId())
+                .executeUpdate();
+        em.clear();
+
+        JsonMapper json = new JsonMapper();
+        var saBrojem = EntityMappers.toResponse(ucionice.findById(saBrojemMesta.getId()).orElseThrow());
+        var bezBroja = EntityMappers.toResponse(ucionice.findById(bezBrojaMesta.getId()).orElseThrow());
+        assertEquals(24, json.valueToTree(saBrojem).path("brojMesta").intValue());
+        assertTrue(json.valueToTree(bezBroja).path("brojMesta").isNull());
     }
 
     @Test

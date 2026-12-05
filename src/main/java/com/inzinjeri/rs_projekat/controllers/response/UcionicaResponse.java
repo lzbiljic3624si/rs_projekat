@@ -6,4 +6,5 @@ import lombok.Data;
 public class UcionicaResponse {
     private Long id;
     private String naziv;
+    private Integer brojMesta;
 }

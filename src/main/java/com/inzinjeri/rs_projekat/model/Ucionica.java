@@ -14,4 +14,7 @@ public class Ucionica {
 
     @Column(nullable = false, unique = true)
     private String naziv;
+
+    @Column(name = "broj_mesta")
+    private Integer brojMesta;
 }

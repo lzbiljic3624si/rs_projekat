@@ -28,6 +28,7 @@ public final class EntityMappers {
         UcionicaResponse response = new UcionicaResponse();
         response.setId(ucionica.getId());
         response.setNaziv(ucionica.getNaziv());
+        response.setBrojMesta(ucionica.getBrojMesta());
         return response;
     }
 
