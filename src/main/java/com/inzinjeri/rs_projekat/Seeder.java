@@ -42,6 +42,7 @@ public class Seeder implements CommandLineRunner {
                     profesorRepository.findAll()
             );
             napraviKomentare();
+            napraviAktivanTermin();
             return;
         }
 
@@ -196,7 +197,123 @@ public class Seeder implements CommandLineRunner {
             radRepository.save(r);
         }
         napraviKomentare();
+        napraviAktivanTermin();
     }
+
+    private void napraviAktivanTermin() {
+        LocalDateTime sada = LocalDateTime.now().withSecond(0).withNano(0);
+        LocalDate danas = sada.toLocalDate();
+
+        PredajePredmet predaje = predajePredmetRepository.findAll().stream()
+                .filter(pp -> pp.getProfesor() != null
+                        && "1".equals(String.valueOf(pp.getProfesor().getId())))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Profesor sa ID-em 1 nema dodeljen predmet."));
+
+        Predmet predmet = predaje.getPredmet();
+        Rok rok = rokRepository.findAll().stream()
+                .filter(r -> "Decembarski".equalsIgnoreCase(r.getNaziv())
+                        && Objects.equals(r.getSkolskaGodina(), danas.getYear()))
+                .findFirst()
+                .orElseGet(() -> {
+                    Rok noviRok = new Rok();
+                    noviRok.setNaziv("Decembarski");
+                    noviRok.setSkolskaGodina(danas.getYear());
+                    return rokRepository.save(noviRok);
+                });
+
+        Ucionica ucionica = ucionicaRepository.findAll(Sort.by("id")).stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("Nije pronađena nijedna učionica."));
+
+        // Naziv sadrži datum da bi se pri ponovnom pokretanju aplikacije
+        // istog dana koristila ista grupa, bez dupliranja podataka.
+        String nazivGrupe = "GrupaAktivna" + danas.toString().replace("-", "");
+
+        Grupa grupa = grupaRepository.findAll().stream()
+                .filter(g -> nazivGrupe.equals(g.getNaziv()))
+                .findFirst()
+                .orElse(null);
+
+        if (grupa == null) {
+            LocalDateTime pocetak = sada.minusMinutes(60);
+            LocalDateTime kraj = sada.plusMinutes(120);
+
+            Termin termin = new Termin();
+            termin.setDatum(danas);
+            termin.setVremePocetak(pocetak.toLocalTime());
+            termin.setVremeKraj(kraj.toLocalTime());
+            termin.setUcionica(ucionica);
+            termin.setPredmet(predmet);
+            termin.setRok(rok);
+            termin = terminRepository.save(termin);
+
+            grupa = new Grupa();
+            grupa.setNaziv(nazivGrupe);
+            grupa.setTermin(termin);
+            grupa = grupaRepository.save(grupa);
+        }
+
+        Grupa aktivnaGrupa = grupa;
+
+        Zadatak zadatak = zadatakRepository.findAll().stream()
+                .filter(z -> z.getGrupa() != null
+                        && Objects.equals(z.getGrupa().getId(), aktivnaGrupa.getId()))
+                .findFirst()
+                .orElseGet(() -> {
+                    Zadatak noviZadatak = new Zadatak();
+                    noviZadatak.setNaziv("Aktivni ispit - " + predmet.getNaziv());
+                    noviZadatak.setGrupa(aktivnaGrupa);
+                    noviZadatak.setRepoPutanja("repo/aktivni-ispit-" + danas.toString().replace("-", ""));
+                    return zadatakRepository.save(noviZadatak);
+                });
+
+        // Za aktivni ispit koristimo studente koji su vec kreirani u seederu.
+        List<Student> aktivniStudenti = studentRepository.findAll(Sort.by("id"))
+                .stream()
+                .limit(4)
+                .toList();
+
+        for (int i = 0; i < aktivniStudenti.size(); i++) {
+            Student student = aktivniStudenti.get(i);
+
+            boolean vecPrijavljen = prijavljenStudentRepository.findAll().stream()
+                    .anyMatch(ps -> Objects.equals(ps.getStudent().getId(), student.getId())
+                            && Objects.equals(ps.getGrupa().getId(), aktivnaGrupa.getId()));
+
+            if (!vecPrijavljen) {
+                PrijavljenStudent prijava = new PrijavljenStudent();
+                prijava.setStudent(student);
+                prijava.setGrupa(aktivnaGrupa);
+                prijavljenStudentRepository.save(prijava);
+            }
+
+            boolean radVecPostoji = radRepository.findAll().stream()
+                    .anyMatch(r -> Objects.equals(r.getStudent().getId(), student.getId())
+                            && Objects.equals(r.getZadatak().getId(), zadatak.getId()));
+
+            if (!radVecPostoji) {
+                LocalDateTime vremePreuzimanja = sada.minusMinutes(50 - i * 5L);
+                boolean predat = i < 2;
+
+                Rad rad = new Rad();
+                rad.setStudent(student);
+                rad.setZadatak(zadatak);
+                rad.setVremePreuzimanja(vremePreuzimanja);
+                rad.setVremePredaje(predat
+                        ? vremePreuzimanja.plusMinutes(25 + i * 5L)
+                        : null);
+                rad.setRepoPutanjaResenja(ParseUtils.repoPutanjaResenja(
+                        student.getEmail(), predmet.getNaziv(), aktivnaGrupa.getTermin().getDatum()));
+                rad.setPoeni(null);
+                rad.setStatus(predat ? StatusRada.PREDAT : StatusRada.PREUZET);
+                radRepository.save(rad);
+            }
+        }
+    }
+
+
 
     private void napraviKomentare() {
         if (komentarRepository.count() > 0) {

@@ -53,3 +53,11 @@ build/
 *.log.*
 .DS_Store
 Thumbs.db
+
+
+# Angular
+/monitoring-web/.angular/
+/monitoring-web/node_modules/
+/monitoring-web/dist/
+/monitoring-web/out-tsc/
+/monitoring-web/coverage/
