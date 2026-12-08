@@ -23,6 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDateTime;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 
 @Service
@@ -36,14 +37,27 @@ public class RadService {
     private final PredajePredmetRepository predajePredmetRepository;
     private final Clock clock;
     private final GitHubService github;
+    private final RadnaKopijaService radneKopije;
 
-    public record PocetakRada(RadResponse rad, String izvorniCommit, String nazivFoldera) {}
+    public record PocetakRada(RadResponse rad, String izvorniCommit, String nazivFoldera,
+                              Instant krajTermina, Instant krajPredaje, Instant vremeServera) {}
+
+    public record DodatniFilteri(Long rokId, Long ucionicaId, Long studentId) {
+        boolean odgovara(Rad rad) {
+            if (rokId == null && ucionicaId == null && studentId == null) return true;
+            var termin = rad.getZadatak().getGrupa().getTermin();
+            return (rokId == null || termin.getRok() != null && rokId.equals(termin.getRok().getId()))
+                    && (ucionicaId == null || termin.getUcionica() != null && ucionicaId.equals(termin.getUcionica().getId()))
+                    && (studentId == null || rad.getStudent() != null && studentId.equals(rad.getStudent().getId()));
+        }
+    }
 
     @Transactional(readOnly = true)
     public List<Rad> zaPredmet(Long predmetId, StatusRada status, Long grupaId, Long terminId,
-                              Long zadatakId, Authentication auth) {
+                              Long zadatakId, DodatniFilteri filteri, Authentication auth) {
         proveriDaPredaje(auth, predmetId);
-        return radRepository.findByPredmetIdAndFilters(predmetId, status, grupaId, terminId, zadatakId);
+        return radRepository.findByPredmetIdAndFilters(predmetId, status, grupaId, terminId, zadatakId)
+                .stream().filter(filteri::odgovara).toList();
     }
 
     @Transactional(readOnly = true)
@@ -111,6 +125,12 @@ public class RadService {
 
     @Transactional(readOnly = true)
     public byte[] arhivaPredmeta(Long predmetId, StatusRada status, Long grupaId, Long terminId, Long zadatakId,  Authentication auth) {
+        return arhivaPredmeta(predmetId, status, grupaId, terminId, zadatakId, new DodatniFilteri(null, null, null), auth);
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] arhivaPredmeta(Long predmetId, StatusRada status, Long grupaId, Long terminId, Long zadatakId,
+                                DodatniFilteri filteri, Authentication auth) {
         proveriDaPredaje(auth, predmetId);
 
         // U arhivu mogu da udju samo predati i ocenjeni radovi.
@@ -128,6 +148,7 @@ public class RadService {
         List<GitHubService.ArchiveSource> izvori = radovi.stream()
                 .filter(rad -> rad.getStatus() == StatusRada.PREDAT
                         || rad.getStatus() == StatusRada.OCENJEN)
+                .filter(filteri::odgovara)
                 .sorted(java.util.Comparator.comparing(Rad::getId))
                 .map(this::napraviArchiveSource)
                 .toList();
@@ -182,6 +203,11 @@ public class RadService {
 
     @Transactional
     public Rad predaj(Long radId, List<MultipartFile> files, List<String> paths, Authentication auth){
+        return predaj(radId, files, paths, null, auth);
+    }
+
+    @Transactional
+    public Rad predaj(Long radId, List<MultipartFile> files, List<String> paths, String revizija, Authentication auth){
         Rad rad = radZaIzmenu(radId);
         if(rad.getStudent() == null
                 || !auth.getName().equals(rad.getStudent().getEmail())){
@@ -195,6 +221,7 @@ public class RadService {
         VremeTermina.proveriPredaju(rad.getZadatak() == null || rad.getZadatak().getGrupa() == null
                 ? null : rad.getZadatak().getGrupa().getTermin(), sada);
 
+        radneKopije.proveriRevizijuPredaje(radId, revizija);
         var upload = GitHubFiles.upload(files, paths);
         if (rad.getGithubRepo() == null || rad.getGithubFolder() == null || rad.getIzvorniCommit() == null) {
             throw new ConflictException("Rad nema GitHub izvor; profesor prvo treba da objavi fajlove zadatka");
@@ -204,6 +231,7 @@ public class RadService {
         rad.setRepoPutanjaResenja(GitHubFiles.folderUrl(rad.getGithubRepo(), commit, rad.getGithubFolder()));
         rad.setVremePredaje(sada);
         rad.setStatus(StatusRada.PREDAT);
+        radneKopije.obrisi(radId);
 
         return radRepository.save(rad);
     }
@@ -217,8 +245,11 @@ public class RadService {
     public PocetakRada zapocni(Long zadatakId, Authentication auth) {
         Rad rad = preuzmiInterno(zadatakId, auth, true);
         String folder = rad.getGithubFolder();
+        var termin = rad.getZadatak().getGrupa().getTermin();
+        var kraj = termin.getDatum().atTime(termin.getVremeKraj()).atZone(clock.getZone());
         return new PocetakRada(EntityMappers.toResponse(rad), rad.getIzvorniCommit(),
-                folder.substring(folder.lastIndexOf('/') + 1));
+                folder.substring(folder.lastIndexOf('/') + 1), kraj.toInstant(),
+                kraj.plusMinutes(5).toInstant(), clock.instant());
     }
 
     private Rad preuzmiInterno(Long zadatakId, Authentication auth, boolean oporavak){

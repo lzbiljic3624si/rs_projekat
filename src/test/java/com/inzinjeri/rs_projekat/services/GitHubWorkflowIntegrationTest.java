@@ -36,7 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(properties = "spring.datasource.url=jdbc:h2:mem:github_workflow;MODE=MySQL;DB_CLOSE_DELAY=-1")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({RadService.class, ZadatakService.class, GitHubWorkflowIntegrationTest.TestConfig.class})
+@Import({RadService.class, RadnaKopijaService.class, ZadatakService.class, GitHubWorkflowIntegrationTest.TestConfig.class})
 class GitHubWorkflowIntegrationTest {
     private static final String REPO = "owner/rok";
     private static final String STARTER = "Jun-2031/Programiranje/Grupa1/zadatak";

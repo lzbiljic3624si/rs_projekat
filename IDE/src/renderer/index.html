@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<!--
+  ============================================================================
+   index.html — izgled prozora (RENDERER proces)
+  ============================================================================
+   Raspored je kopija VS Code-a:
+
+   ┌──┬───────────┬───────────────────────────────────────────┐
+   │A │ EXPLORER  │ tabovi: Zdravo.java ● | Kalkulator.java   │
+   │c │  primeri  ├───────────────────────────────────────────┤
+   │t │   Zdravo  │                                           │
+   │i │   ...     │          Monaco editor (#editor)          │
+   │v │           │                                           │
+   │i │           ├───────────────────────────────────────────┤
+   │t │           │ Vim komandna linija (:w, :q ...)          │
+   │y │           ├───────────────────────────────────────────┤
+   │  │           │ PROBLEMI | IZLAZ (donji panel)            │
+   ├──┴───────────┴───────────────────────────────────────────┤
+   │ NORMAL ▶ ⊗ 0 ⚠ 2  javac 21          Red 3, Kol 5  Java     │  <- statusna traka
+   └──────────────────────────────────────────────────────────┘
+
+   Skripte na dnu se učitavaju REDOM, bez bundlera (namerno — vidi README):
+   svaka dodaje svoj deo u globalni objekat window.VimKod, a app.js ih na
+   kraju povezuje.
+-->
+<html lang="sr-Latn">
+<head>
+  <meta charset="UTF-8">
+  <!--
+    Content-Security-Policy (CSP) = "bela lista" odakle stranica sme da učitava
+    resurse. Čak i kad bi neko ubacio <script> u stranicu (XSS), CSP ga ne bi
+    izvršio jer ne dolazi iz našeg foldera ('self').
+      style-src 'unsafe-inline' — Monaco ubacuje stilove (boje teme) u <style> tagove
+      img-src data:             — Monaco crta talasaste podvlake grešaka kao data: slike
+      worker-src blob:          — Monaco pokreće pomoćni web worker preko blob: adrese
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'">
+  <title>VimKod</title>
+  <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app" class="app">
+
+    <!-- ===== Activity bar (uska traka sa ikonicama, levo) ===== -->
+    <nav class="activity-bar" aria-label="Glavne akcije">
+      <button id="act-explorer" class="activity-item active" title="Explorer (Ctrl+Shift+E)"><i class="codicon codicon-files"></i></button>
+      <button id="act-run" class="activity-item" title="Pokreni Java program (F5)"><i class="codicon codicon-play"></i></button>
+      <button id="act-problems" class="activity-item" title="Problemi (Ctrl+Shift+M)"><i class="codicon codicon-warning"></i></button>
+      <button id="act-exam" class="activity-item" type="button" aria-label="Ispit" title="Ispit" aria-expanded="false" aria-controls="exam-panel"><i class="codicon codicon-exam" aria-hidden="true"></i></button>
+      <div class="activity-spacer"></div>
+      <button id="act-presenter" class="activity-item" title="Prezentacijski mod: veliki font + prikaz tastera (F9)"><i class="codicon codicon-screen-full"></i></button>
+      <button id="act-help" class="activity-item" title="Prečice i Vim komande"><i class="codicon codicon-keyboard"></i></button>
+    </nav>
+
+    <!-- ===== Bočna traka: Explorer ===== -->
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-header">
+        <span class="sidebar-title">EXPLORER</span>
+        <div class="sidebar-actions">
+          <button id="explorer-new-file" class="icon-button" title="Novi Java fajl (Ctrl+Shift+N)"><i class="codicon codicon-new-file"></i></button>
+          <button id="explorer-open-folder" class="icon-button" title="Otvori folder…"><i class="codicon codicon-folder-opened"></i></button>
+          <button id="explorer-refresh" class="icon-button" title="Osveži"><i class="codicon codicon-refresh"></i></button>
+          <button id="explorer-collapse" class="icon-button" title="Skupi sve foldere"><i class="codicon codicon-collapse-all"></i></button>
+        </div>
+      </div>
+      <div id="explorer-root-name" class="explorer-root-name"></div>
+      <div id="explorer-tree" class="explorer-tree" role="tree"></div>
+    </aside>
+    <div id="sidebar-resizer" class="resizer resizer-vertical" title="Prevucite za promenu širine"></div>
+
+    <!-- ===== Glavni deo: tabovi, editor, Vim komandna linija, donji panel ===== -->
+    <main id="workbench" class="workbench">
+      <div id="tabs" class="tabs" role="tablist"></div>
+
+      <div class="editor-area">
+        <!-- Ovde Monaco "crta" editor (monaco.editor.create(#editor, ...)) -->
+        <div id="editor" class="editor"></div>
+
+        <!-- Prikazuje se kad nijedan fajl nije otvoren -->
+        <div id="welcome" class="welcome" hidden>
+          <div class="welcome-inner">
+            <div class="welcome-logo"><span class="logo-vim">Vim</span><span class="logo-kod">Kod</span></div>
+            <p class="welcome-subtitle">Monaco editor + Vim + Java, u Electronu</p>
+            <div class="welcome-columns">
+              <section>
+                <h3>Za početak</h3>
+                <ul>
+                  <li>Izaberite primer u Explorer-u levo (npr. <b>Zdravo.java</b>)</li>
+                  <li><kbd>F5</kbd> pokreće program, <kbd>Shift</kbd>+<kbd>F5</kbd> ga zaustavlja</li>
+                  <li><kbd>F1</kbd> ili <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> — paleta komandi</li>
+                  <li><kbd>Ctrl</kbd>+<kbd>S</kbd> čuva fajl i pokreće proveru kompajlerom</li>
+                </ul>
+              </section>
+              <section>
+                <h3>Vim za 30 sekundi</h3>
+                <ul>
+                  <li><kbd>i</kbd> — kucanje (INSERT), <kbd>Esc</kbd> — nazad u NORMAL</li>
+                  <li><kbd>:w</kbd> sačuvaj, <kbd>:q</kbd> zatvori, <kbd>:run</kbd> pokreni</li>
+                  <li><kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd> kretanje, <kbd>dd</kbd> briše red, <kbd>u</kbd> poništava</li>
+                  <li>Vim ne radi sa ćiriličnim rasporedom tastature</li>
+                  <li>Klik na oznaku moda (dole levo) uključuje/isključuje Vim</li>
+                </ul>
+              </section>
+            </div>
+          </div>
+        </div>
+
+        <!-- Učitavanje / fatalna greška (npr. nije pokrenut "npm install") -->
+        <div id="loading" class="loading">
+          <div class="loading-inner">
+            <div class="spinner"></div>
+            <p id="loading-text">Učitavam Monaco editor…</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- monaco-vim ovde prikazuje komandnu liniju (:w), mod i otkucane tastere -->
+      <div id="vim-cmdline" class="vim-cmdline"></div>
+
+      <div id="panel-resizer" class="resizer resizer-horizontal" title="Prevucite za promenu visine"></div>
+      <section id="panel" class="panel">
+        <div class="panel-header">
+          <div class="panel-tabs" role="tablist">
+            <button id="panel-tab-problems" class="panel-tab active" role="tab">PROBLEMI <span id="problems-badge" class="badge">0</span></button>
+            <button id="panel-tab-output" class="panel-tab" role="tab">IZLAZ</button>
+            <button id="panel-tab-terminal" class="panel-tab" role="tab" aria-selected="false" aria-controls="terminal-view">TERMINAL</button>
+          </div>
+          <div class="panel-actions">
+            <button id="output-run" class="icon-button run" title="Pokreni (F5)"><i class="codicon codicon-play"></i></button>
+            <button id="output-stop" class="icon-button stop" title="Zaustavi (Shift+F5)" disabled><i class="codicon codicon-debug-stop"></i></button>
+            <button id="output-clear" class="icon-button" title="Obriši izlaz"><i class="codicon codicon-clear-all"></i></button>
+            <button id="panel-close" class="icon-button" title="Sakrij panel (Ctrl+J)"><i class="codicon codicon-close"></i></button>
+          </div>
+        </div>
+        <div id="problems-view" class="panel-view problems-view" role="tabpanel"></div>
+        <div id="output-view" class="panel-view output-view" role="tabpanel" hidden>
+          <pre id="output-log" class="output-log"></pre>
+          <form id="stdin-form" class="stdin-bar" autocomplete="off">
+            <span class="stdin-prompt">stdin ›</span>
+            <input id="stdin-input" type="text" spellcheck="false" disabled
+                   placeholder="Pokrenite program (F5), pa ovde kucajte unos i pritisnite Enter">
+            <button id="stdin-eof" type="button" class="text-button" title="Zatvori standardni ulaz (EOF), za programe koji čitaju do kraja ulaza" disabled>EOF</button>
+          </form>
+        </div>
+        <div id="terminal-view" class="panel-view terminal-view" role="tabpanel" aria-labelledby="panel-tab-terminal" hidden>
+          <p id="terminal-status" role="status" hidden></p>
+          <button id="terminal-reopen" class="text-button" type="button" hidden>Pokreni terminal</button>
+          <div id="terminal-screen"></div>
+        </div>
+      </section>
+    </main>
+    <aside id="exam-panel" class="exam-panel" aria-labelledby="exam-title" hidden>
+      <header class="exam-heading">
+        <div>
+          <h2 id="exam-title" tabindex="-1">Ispit</h2>
+          <p id="exam-account"></p>
+        </div>
+        <button id="exam-close" class="icon-button" type="button" aria-label="Sakrij ispitni panel"><i class="codicon codicon-close" aria-hidden="true"></i></button>
+      </header>
+      <p id="exam-feedback" class="exam-feedback" role="status"></p>
+      <div id="exam-body" class="exam-body"></div>
+    </aside>
+  </div>
+
+  <!-- ===== Statusna traka (Vim "airline" levo + VS Code informacije desno) ===== -->
+  <footer id="statusbar" class="statusbar">
+    <div class="statusbar-left">
+      <button id="sb-vim" class="sb-item sb-mode" data-mode="off" title="Klik: uključi/isključi Vim mod">VIM</button>
+      <button id="sb-problems" class="sb-item" title="Problemi (Ctrl+Shift+M)">
+        <i class="codicon codicon-error"></i><span id="sb-errors">0</span>
+        <i class="codicon codicon-warning"></i><span id="sb-warnings">0</span>
+        <i class="codicon codicon-info"></i><span id="sb-infos">0</span>
+      </button>
+      <button id="sb-javac" class="sb-item" title="Status JDK-a (klik: provera okruženja)">javac …</button>
+      <span id="sb-run" class="sb-item sb-run" hidden><i class="codicon codicon-sync spin"></i><span id="sb-run-text">Radi…</span></span>
+    </div>
+    <div class="statusbar-right">
+      <span id="exam-clock" class="sb-item exam-clock" hidden></span>
+      <span id="sb-position" class="sb-item">Red 1, Kol 1</span>
+      <span id="sb-indent" class="sb-item">Razmaci: 4</span>
+      <span class="sb-item">UTF-8</span>
+      <span id="sb-eol" class="sb-item">LF</span>
+      <span id="sb-language" class="sb-item">—</span>
+      <span id="sb-presenter" class="sb-item sb-presenter" hidden>PREZENTACIJA</span>
+    </div>
+  </footer>
+
+  <div id="keys-overlay" class="keys-overlay" aria-hidden="true"></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <!--
+    ===== Skripte (redosled je bitan!) =====
+    1. Monaco-ov AMD loader definiše globalne require() i define().
+       Ako fajl ne postoji (nije pokrenut "npm install"), app.js to prijavi.
+    2. Naše skripte: svaka je IIFE koja dodaje svoj deo u window.VimKod.
+       NEMA "UMD" obrasca — Monaco-ov loader bi "oteo" anonimni define().
+  -->
+  <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script src="../../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script src="../../node_modules/monaco-editor/min/vs/loader.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/lint/java-linter.js"></script>
+  <script src="js/core/util.js"></script>
+  <script src="js/core/emitter.js"></script>
+  <script src="js/core/commands.js"></script>
+  <script src="js/editor/monaco-loader.js"></script>
+  <script src="js/editor/theme.js"></script>
+  <script src="js/editor/documents.js"></script>
+  <script src="js/editor/lint-manager.js"></script>
+  <script src="js/editor/vim-controller.js"></script>
+  <script src="js/ui/tabs.js"></script>
+  <script src="js/ui/explorer.js"></script>
+  <script src="js/ui/panel.js"></script>
+  <script src="js/ui/terminal.js"></script>
+  <script src="js/ui/statusbar.js"></script>
+  <script src="js/ui/layout.js"></script>
+  <script src="js/ui/presenter.js"></script>
+  <script src="js/ui/exam.js"></script>
+  <script src="js/run/run-controller.js"></script>
+  <script src="js/smoke.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

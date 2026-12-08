@@ -37,6 +37,7 @@ class AutorizacijaHttpTest {
     @MockitoBean private PredmetService predmeti;
     @MockitoBean private PrijavaService prijave;
     @MockitoBean private RadService radovi;
+    @MockitoBean private com.inzinjeri.rs_projekat.services.RadnaKopijaService kopije;
     @MockitoBean private RasporedService raspored;
     @MockitoBean private ZadatakService zadaci;
     @MockitoBean private PredajePredmetRepository predaje;
@@ -112,7 +113,7 @@ class AutorizacijaHttpTest {
                 new Endpoint("/api/predmet/all", null, 200, 200, 200, 200),
                 new Endpoint("/api/predmet/4", null, 200, 200, 200, 200),
                 new Endpoint("/api/predmet/add", "{\"naziv\":\"RS\",\"jezik\":\"Java\"}", 403, 201, 403, 201),
-                new Endpoint("/api/prijave/grupa/3", "", 201, 403, 201, 403),
+                new Endpoint("/api/prijave/grupa/3", "", 200, 403, 200, 403),
                 new Endpoint("/api/prijave/moje", null, 200, 403, 200, 403),
                 new Endpoint("/api/prijave/grupa/3", null, 403, 200, 403, 403),
                 new Endpoint("/api/rad/moj", null, 200, 403, 200, 403),

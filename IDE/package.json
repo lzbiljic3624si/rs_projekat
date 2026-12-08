@@ -1,0 +1,29 @@
+{
+  "name": "vimkod",
+  "productName": "VimKod",
+  "version": "1.0.0",
+  "description": "VimKod — Electron + Monaco editor sa Vim modom i lintovanjem Jave (primer za vežbe iz predmeta Razvoj softvera)",
+  "main": "src/main/main.js",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "smoke": "electron . --smoke",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/xterm": "5.5.0",
+    "fflate": "0.8.2",
+    "monaco-editor": "0.52.2",
+    "monaco-vim": "0.4.2",
+    "node-pty": "1.1.0"
+  },
+  "devDependencies": {
+    "electron": "45.4.1"
+  }
+}

@@ -23,6 +23,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.util.MultiValueMap;
 
 import java.util.List;
 import java.util.Optional;
@@ -40,8 +41,8 @@ public class ZadatakController {
     @ResponseStatus(HttpStatus.CREATED)
     public ZadatakResponse objavi(@RequestParam String naziv, @RequestParam Long grupaId,
                                   @RequestPart("files") List<MultipartFile> files,
-                                  @RequestParam("paths") List<String> paths, Authentication auth) {
-        return EntityMappers.toResponse(zadatakService.objavi(naziv, grupaId, files, paths, auth));
+                                  @RequestParam MultiValueMap<String, String> params, Authentication auth) {
+        return EntityMappers.toResponse(zadatakService.objavi(naziv, grupaId, files, params.get("paths"), auth));
     }
 
     @GetMapping("/{id}/stablo")

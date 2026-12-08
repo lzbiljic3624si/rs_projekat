@@ -1,0 +1,199 @@
+/**
+ * ============================================================================
+ *  ipc-handlers.js — "API server" main procesa za renderer
+ * ============================================================================
+ *
+ *  IPC (Inter-Process Communication) je jedini način da renderer (stranica)
+ *  zatraži nešto od main procesa. Ovde su sve tri varijante iz Electron
+ *  dokumentacije:
+ *
+ *   1) ZAHTEV -> ODGOVOR   renderer: ipcRenderer.invoke('kanal', ...)
+ *                          main:     ipcMain.handle('kanal', async (...) => rezultat)
+ *      npr. čitanje fajla, dijalozi, javac provera
+ *
+ *   2) JEDNOSMERNO R -> M  renderer: ipcRenderer.send('kanal', ...)
+ *                          main:     ipcMain.on('kanal', ...)
+ *      npr. Stop, tekst za stdin, "imam nesačuvane izmene"
+ *
+ *   3) JEDNOSMERNO M -> R  main:     webContents.send('kanal', ...)
+ *                          renderer: ipcRenderer.on('kanal', ...) (preko preload-a)
+ *      npr. izlaz programa koji radi, komande iz menija
+ *
+ *  Zavisnosti (ipcMain, dialog...) se prosleđuju kao parametri — tako modul
+ *  ne mora da zna odakle dolaze, a u testovima možemo da podmetnemo lažne
+ *  (dependency injection).
+ */
+'use strict';
+
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { initialIdentity } = require('./exam-platform');
+
+/**
+ * Da li poruka dolazi iz NAŠE stranice? Aplikacija učitava samo lokalni
+ * index.html (file://) i blokira navigaciju, pa je ovo dodatni sloj zaštite
+ * ako bi neka strana stranica ikada bila učitana.
+ */
+function isTrustedSender(event) {
+  const url = event && event.senderFrame && event.senderFrame.url;
+  return typeof url === 'string' && url.startsWith('file:');
+}
+
+/**
+ * @param {object} deps
+ * @param {Electron.IpcMain} deps.ipcMain
+ * @param {Electron.Dialog} deps.dialog
+ * @param {() => Electron.BrowserWindow|null} deps.getWindow
+ * @param {import('./workspace').Workspace} deps.workspace
+ * @param {import('./java-toolchain').JavaToolchain} deps.toolchain
+ * @param {object} deps.appInfo                     statične informacije o aplikaciji
+ * @param {(dirty: boolean) => void} deps.onDirtyChanged
+ * @param {(enabled: boolean) => void} deps.onVimStateChanged
+ */
+function registerIpcHandlers(deps) {
+  const { ipcMain, dialog, getWindow, workspace, toolchain, exam, terminal, rendererFile,
+    appInfo, onDirtyChanged, onVimStateChanged } = deps;
+  // Poslednji folder iz dijaloga. Od Electron 43 dijalog bez defaultPath otvara
+  // "Downloads", pa sami pamtimo gde je korisnik bio.
+  let lastDirectory = appInfo.examplesDir;
+
+  /** ipcMain.handle sa proverom pošiljaoca. Bačena greška stiže u renderer kao odbijen Promise. */
+  const handle = (channel, fn, trusted = isTrustedSender) =>
+    ipcMain.handle(channel, async (event, ...args) => {
+      if (!trusted(event)) throw new Error(`IPC poziv '${channel}' iz nepoznatog izvora je odbijen.`);
+      return fn(...args);
+    });
+  /** ipcMain.on sa proverom pošiljaoca (za jednosmerne poruke). */
+  const on = (channel, fn) =>
+    ipcMain.on(channel, (event, ...args) => {
+      if (isTrustedSender(event)) fn(...args);
+    });
+
+  // ---- Informacije o aplikaciji -------------------------------------------------
+  handle('app:get-info', () => appInfo);
+
+  // ---- Dijalozi (korisnik bira — tek tada main proces DOZVOLJAVA putanju) --------
+  handle('dialog:open-folder', async () => {
+    const result = await dialog.showOpenDialog(getWindow(), {
+      title: 'Otvori folder',
+      defaultPath: lastDirectory,
+      properties: ['openDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    const dir = result.filePaths[0];
+    workspace.allowDirectory(dir);
+    lastDirectory = dir;
+    return { path: dir, name: path.basename(dir) || dir };
+  });
+
+  handle('dialog:open-file', async () => {
+    const result = await dialog.showOpenDialog(getWindow(), {
+      title: 'Otvori fajl',
+      defaultPath: lastDirectory,
+      properties: ['openFile'],
+      filters: [
+        { name: 'Java', extensions: ['java'] },
+        { name: 'Svi fajlovi', extensions: ['*'] },
+      ],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    const file = result.filePaths[0];
+    workspace.allowFile(file);
+    lastDirectory = path.dirname(file);
+    return { path: file, content: await workspace.readTextFile(file) };
+  });
+
+  handle('dialog:save-as', async (suggestedName, content) => {
+    const result = await dialog.showSaveDialog(getWindow(), {
+      title: 'Sačuvaj kao',
+      defaultPath: path.join(lastDirectory, String(suggestedName || 'Main.java')),
+      filters: [
+        { name: 'Java', extensions: ['java'] },
+        { name: 'Svi fajlovi', extensions: ['*'] },
+      ],
+    });
+    if (result.canceled || !result.filePath) return null;
+    workspace.allowFile(result.filePath);
+    lastDirectory = path.dirname(result.filePath);
+    await workspace.writeTextFile(result.filePath, content);
+    return result.filePath;
+  });
+
+  // ---- Fajl sistem (samo unutar dozvoljenih putanja — vidi workspace.js) ---------
+  handle('fs:read-directory', (dir) => workspace.listDirectory(dir));
+  handle('fs:read-file', (file) => workspace.readTextFile(file));
+  handle('fs:write-file', (file, content) => workspace.writeTextFile(file, content));
+
+  const terminalSender = (event) => {
+    const contents = getWindow()?.webContents;
+    return Boolean(contents && event.sender === contents && event.senderFrame === contents.mainFrame &&
+      event.senderFrame?.url === pathToFileURL(rendererFile).href);
+  };
+  handle('terminal:start', (cwd, cols, rows) => {
+    const contents = getWindow().webContents;
+    terminal.start(workspace.assertAllowed(cwd ?? appInfo.examplesDir), cols, rows, (message) => {
+      if (!contents.isDestroyed()) contents.send('terminal:event', message);
+    });
+  }, terminalSender);
+  handle('terminal:write', (data) => terminal.write(data), terminalSender);
+  handle('terminal:resize', (cols, rows) => terminal.resize(cols, rows), terminalSender);
+
+  handle('exam:identity', initialIdentity);
+  handle('exam:login', (email, password) => exam.login(email, password));
+  handle('exam:logout', () => exam.logout());
+  handle('exam:request', (method, route, body) => exam.request(method, route, body));
+  handle('exam:prepare', async (zadatakId, serverCopy) => {
+    const project = await exam.prepare(zadatakId, serverCopy === true);
+    lastDirectory = project.directory;
+    return project;
+  });
+  handle('exam:sync', (final) => exam.sync(final === true));
+  handle('exam:publish', async (naziv, grupaId) => {
+    exam.verifyRole('PROFESOR');
+    const result = await dialog.showOpenDialog(getWindow(), {
+      title: 'Izaberite folder projekta',
+      defaultPath: lastDirectory,
+      properties: ['openDirectory'],
+    });
+    if (result.canceled || !result.filePaths.length) return null;
+    return exam.publish(naziv, grupaId, result.filePaths[0]);
+  });
+  handle('exam:review', (radId) => exam.review(radId));
+  handle('exam:download', async (predmetId, filters) => {
+    exam.verifyRole('PROFESOR');
+    const result = await dialog.showSaveDialog(getWindow(), {
+      title: 'Sa?uvaj re?enja',
+      defaultPath: 'resenja.zip',
+      filters: [{ name: 'ZIP arhiva', extensions: ['zip'] }],
+    });
+    if (result.canceled || !result.filePath) return false;
+    await exam.download(predmetId, filters, result.filePath);
+    return true;
+  });
+
+  // ---- Java -----------------------------------------------------------------------
+  handle('java:detect', (refresh) => toolchain.detect({ refresh: !!refresh }));
+
+  handle('java:check', (file) => toolchain.check(workspace.assertAllowed(file)));
+
+  handle('java:run', (file) => {
+    const target = workspace.assertAllowed(file);
+    return toolchain.run(target, (event) => {
+      // Događaji stižu dok program radi -> šaljemo ih prozoru (varijanta 3).
+      const win = getWindow();
+      if (win && !win.isDestroyed()) win.webContents.send('java:run-event', event);
+    });
+  });
+
+  on('java:stop', () => toolchain.stop());
+  on('java:stdin', (text) => {
+    if (typeof text === 'string') toolchain.writeStdin(text);
+  });
+  on('java:stdin-close', () => toolchain.closeStdin());
+
+  // ---- Stanje prozora ---------------------------------------------------------------
+  on('app:set-dirty', (dirty) => onDirtyChanged(!!dirty));
+  on('app:vim-state', (enabled) => onVimStateChanged(!!enabled));
+}
+
+module.exports = { registerIpcHandlers, isTrustedSender };

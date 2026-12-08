@@ -33,11 +33,12 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 @WebMvcTest({RadController.class, PrijavaController.class, TerminController.class, GrupaController.class,
         ZadatakController.class, PredajePredmetController.class, AuthController.class})
 @Import({SecurityConfig.class, RadService.class, PrijavaService.class, RasporedService.class,
-        ZadatakService.class, PredajePredmetService.class, AuthService.class, PristupService.class})
+        ZadatakService.class, PredajePredmetService.class, AuthService.class, PristupService.class, RadnaKopijaService.class})
 class DopuneApiHttpTest {
     @Autowired MockMvc mvc;
     @Autowired PasswordEncoder encoder;
     @MockitoBean RadRepository radovi;
+    @MockitoBean RadnaKopijaRepository kopije;
     @MockitoBean StudentRepository studenti;
     @MockitoBean ProfesorRepository profesori;
     @MockitoBean KorisnikRepository korisnici;
@@ -359,10 +360,10 @@ class DopuneApiHttpTest {
     }
 
     @Test
-    void prijavaIIzmenaGrupePonovoCitajuZakljucanZapis() throws Exception {
+    void upisNaSpisakIIzmenaGrupePonovoCitajuZakljucanZapis() throws Exception {
         when(grupe.findByIdZaIzmenu(3L)).thenReturn(Optional.empty());
-        when(prijave.save(any())).thenAnswer(i -> { PrijavljenStudent p = i.getArgument(0); p.setId(10L); return p; });
-        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isNotFound());
+        mvc.perform(post("/api/prijave/grupa/3/spisak").with(profesor()).contentType("application/json")
+                .content("{\"emailovi\":[\"student@raf.rs\"]}")).andExpect(status().isNotFound());
         mvc.perform(put("/api/raspored/grupe/3").with(profesor()).contentType("application/json")
                 .content("{\"naziv\":\"G2\",\"terminId\":6}")).andExpect(status().isNotFound());
         verify(prijave, never()).save(any()); verify(grupe, never()).save(any());
@@ -401,16 +402,63 @@ class DopuneApiHttpTest {
                 .content("{\"repoPutanjaResenja\":\"https://github.com/test/resenje\"}"))
                 .andExpect(status().isConflict());
         when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(false);
-        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isConflict());
+        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isForbidden());
         verify(radovi, never()).save(any()); verify(prijave, never()).save(any());
     }
 
     @ParameterizedTest
-    @CsvSource({"09:59:59,201", "10:00:00,409", "12:00:00,409"})
-    void prijavaSeZatvaraNaPocetku(String vreme, int status) throws Exception {
+    @CsvSource({"09:59:59,200", "10:00:00,409", "12:00:00,409"})
+    void nastavnikUnosiSpisakPrePocetka(String vreme, int status) throws Exception {
         vreme(vreme);
-        when(prijave.save(any())).thenAnswer(i -> { PrijavljenStudent p = i.getArgument(0); p.setId(10L); return p; });
-        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().is(status));
+        when(studenti.findByEmailIgnoreCase("student@raf.rs")).thenReturn(Optional.of(student));
+        mvc.perform(post("/api/prijave/grupa/3/spisak").with(profesor()).contentType("application/json")
+                .content("{\"emailovi\":[\"student@raf.rs\"]}")).andExpect(status().is(status));
+        verify(prijave, times(status == 200 ? 1 : 0)).saveAllAndFlush(any());
+    }
+
+    @Test
+    void studentMoraBitiNaSpiskuZaIzabranuGrupu() throws Exception {
+        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.detail").value("Student nije na spisku za polaganje u izabranoj grupi"));
+        PrijavljenStudent prijava = new PrijavljenStudent();
+        prijava.setId(10L);
+        prijava.setGrupa(grupa);
+        when(prijave.getStudentByEmail("student@raf.rs")).thenReturn(List.of(prijava));
+        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isOk())
+                .andExpect(content().string("10"));
+        mvc.perform(post("/api/prijave/grupa/3/spisak").with(student()).contentType("application/json")
+                .content("{\"emailovi\":[\"student@raf.rs\"]}")).andExpect(status().isForbidden());
+        verify(prijave, never()).saveAllAndFlush(any());
+    }
+
+    @Test
+    void radnaKopijaSePreuzimaIPonavljaBezGazenjaNovijeRevizije() throws Exception {
+        vreme("10:15:00");
+        var putanja = "/api/rad/8/radna-kopija";
+        var revizijaHeader = RadnaKopijaService.REVIZIJA_HEADER;
+        var sacuvano = new java.util.concurrent.atomic.AtomicReference<RadnaKopija>();
+        when(kopije.findById(8L)).thenAnswer(invocation -> Optional.ofNullable(sacuvano.get()));
+        when(kopije.save(any(RadnaKopija.class))).thenAnswer(invocation -> {
+            sacuvano.set(invocation.getArgument(0));
+            return sacuvano.get();
+        });
+        var upload = multipart(org.springframework.http.HttpMethod.PUT, putanja)
+                .file(fajlZaSlanje()).param("paths", "src/A,1.java").header(revizijaHeader, "0").with(student());
+        var prviOdgovor = mvc.perform(upload).andExpect(status().isNoContent()).andReturn();
+        String revizija = prviOdgovor.getResponse().getHeader(revizijaHeader);
+        assertNotNull(revizija);
+        mvc.perform(upload).andExpect(status().isNoContent()).andExpect(header().string(revizijaHeader, revizija));
+        var arhiva = mvc.perform(get(putanja).with(student()))
+                .andExpect(status().isOk()).andExpect(header().string(revizijaHeader, revizija)).andReturn();
+        try (var zip = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(arhiva.getResponse().getContentAsByteArray()))) {
+            assertEquals("src/A,1.java", zip.getNextEntry().getName());
+            assertArrayEquals(fajlZaSlanje().getBytes(), zip.readAllBytes());
+        }
+        mvc.perform(multipart(org.springframework.http.HttpMethod.PUT, putanja)
+                .file(fajlZaSlanje()).param("paths", "src/Drugi.java").header(revizijaHeader, "0").with(student()))
+                .andExpect(status().isConflict());
+        mvc.perform(get(putanja).with(profesor())).andExpect(status().isForbidden());
+        assertEquals(StatusRada.PREUZET, rad.getStatus());
     }
 
     @ParameterizedTest

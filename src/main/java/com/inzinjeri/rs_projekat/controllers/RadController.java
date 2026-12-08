@@ -16,6 +16,7 @@ import com.inzinjeri.rs_projekat.repositories.RadRepository;
 import com.inzinjeri.rs_projekat.repositories.StudentRepository;
 import com.inzinjeri.rs_projekat.repositories.ZadatakRepository;
 import com.inzinjeri.rs_projekat.services.RadService;
+import com.inzinjeri.rs_projekat.services.RadnaKopijaService;
 import com.inzinjeri.rs_projekat.utils.EntityMappers;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.util.MultiValueMap;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -39,6 +41,7 @@ import java.util.List;
 public class RadController {
 
     private final RadService radService;
+    private final RadnaKopijaService radneKopije;
 
     @PutMapping("/edit/{id}")
     @PreAuthorize("hasRole('PROFESOR')")
@@ -59,8 +62,12 @@ public class RadController {
                                       @RequestParam(required = false) StatusRada status,
                                       @RequestParam(required = false) Long grupaId,
                                       @RequestParam(required = false) Long terminId,
-                                      @RequestParam(required = false) Long zadatakId, Authentication auth) {
-        return radService.zaPredmet(predmetId, status, grupaId, terminId, zadatakId, auth)
+                                      @RequestParam(required = false) Long zadatakId,
+                                      @RequestParam(required = false) Long rokId,
+                                      @RequestParam(required = false) Long ucionicaId,
+                                      @RequestParam(required = false) Long studentId, Authentication auth) {
+        return radService.zaPredmet(predmetId, status, grupaId, terminId, zadatakId,
+                        new RadService.DodatniFilteri(rokId, ucionicaId, studentId), auth)
                 .stream().map(EntityMappers::toResponse).toList();
     }
 
@@ -72,9 +79,13 @@ public class RadController {
             @RequestParam(required = false) Long grupaId,
             @RequestParam(required = false) Long terminId,
             @RequestParam(required = false) Long zadatakId,
+            @RequestParam(required = false) Long rokId,
+            @RequestParam(required = false) Long ucionicaId,
+            @RequestParam(required = false) Long studentId,
             Authentication auth){
 
-        byte[] arhiva = radService.arhivaPredmeta(predmetId, status, grupaId, terminId, zadatakId, auth);
+        byte[] arhiva = radService.arhivaPredmeta(predmetId, status, grupaId, terminId, zadatakId,
+                new RadService.DodatniFilteri(rokId, ucionicaId, studentId), auth);
 
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("application/zip"))
@@ -129,8 +140,27 @@ public class RadController {
     @PostMapping(value = "/{radId}/predaj", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("@pristupService.studentJeVlasnikRada(authentication, #radId)")
     public RadResponse predajFajlove(@PathVariable Long radId, @RequestPart("files") List<MultipartFile> files,
-                                     @RequestParam("paths") List<String> paths, Authentication auth) {
-        return EntityMappers.toResponse(radService.predaj(radId, files, paths, auth));
+                                     @RequestParam MultiValueMap<String, String> params,
+                                     @RequestHeader(value = RadnaKopijaService.REVIZIJA_HEADER, required = false) String revizija,
+                                     Authentication auth) {
+        return EntityMappers.toResponse(radService.predaj(radId, files, params.get("paths"), revizija, auth));
+    }
+
+    @GetMapping(value = "/{radId}/radna-kopija", produces = "application/zip")
+    @PreAuthorize("hasRole('STUDENT') and @pristupService.studentJeVlasnikRada(authentication, #radId)")
+    public ResponseEntity<byte[]> preuzmiRadnuKopiju(@PathVariable Long radId, Authentication auth) {
+        var projekat = radneKopije.preuzmi(radId, auth);
+        return ResponseEntity.ok().header(RadnaKopijaService.REVIZIJA_HEADER, projekat.revizija())
+                .body(projekat.arhiva());
+    }
+
+    @PutMapping(value = "/{radId}/radna-kopija", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasRole('STUDENT') and @pristupService.studentJeVlasnikRada(authentication, #radId)")
+    public ResponseEntity<Void> sacuvajRadnuKopiju(@PathVariable Long radId, @RequestPart("files") List<MultipartFile> files,
+            @RequestParam MultiValueMap<String, String> params,
+            @RequestHeader(RadnaKopijaService.REVIZIJA_HEADER) String revizija, Authentication auth) {
+        return ResponseEntity.noContent().header(RadnaKopijaService.REVIZIJA_HEADER,
+                radneKopije.sacuvaj(radId, revizija, files, params.get("paths"), auth)).build();
     }
 
     @PostMapping("/{zadatakId}/zapocni")

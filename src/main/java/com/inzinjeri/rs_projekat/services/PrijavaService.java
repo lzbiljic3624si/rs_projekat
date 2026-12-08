@@ -5,6 +5,7 @@ import com.inzinjeri.rs_projekat.exceptions.ForbiddenException;
 import com.inzinjeri.rs_projekat.exceptions.ResourceNotFoundException;
 import com.inzinjeri.rs_projekat.model.Grupa;
 import com.inzinjeri.rs_projekat.model.PrijavljenStudent;
+import com.inzinjeri.rs_projekat.model.Student;
 import com.inzinjeri.rs_projekat.repositories.GrupaRepository;
 import com.inzinjeri.rs_projekat.repositories.PredajePredmetRepository;
 import com.inzinjeri.rs_projekat.repositories.PrijavljenStudentRepository;
@@ -18,6 +19,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.stream.Collectors;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
@@ -37,9 +42,7 @@ public class PrijavaService {
         Grupa nova = grupaRepository.findByIdZaIzmenu(request.getGrupaId())
                 .orElseThrow(() -> new ResourceNotFoundException("Grupa ne postoji"));
         predmetId(nova);
-        if (auth.getAuthorities().stream().anyMatch(a -> "ROLE_PROFESOR".equals(a.getAuthority()))) {
-            proveriProfesora(auth, nova);
-        }
+        proveriProfesora(auth, nova);
         VremeTermina.proveriPrePocetka(nova.getTermin(), LocalDateTime.now(clock));
         if (!prijava.getGrupa().getId().equals(nova.getId()) && prijavljanStudentRepository
                 .existsByStudent_IdAndGrupa_Id(prijava.getStudent().getId(), nova.getId())) {
@@ -88,25 +91,37 @@ public class PrijavaService {
         prijavljanStudentRepository.delete(prijava);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public Long prijaviSe(Long grupaId, Authentication auth) {
-        var student = studentRepository.pronadjiPoEmailu(auth.getName())
-                .orElseThrow(() -> new ForbiddenException("Prijavljeni korisnik nije student"));
+        return prijavljanStudentRepository.getStudentByEmail(auth.getName()).stream()
+                .filter(prijava -> prijava.getGrupa() != null && grupaId.equals(prijava.getGrupa().getId()))
+                .findFirst().map(PrijavljenStudent::getId)
+                .orElseThrow(() -> new ForbiddenException("Student nije na spisku za polaganje u izabranoj grupi"));
+    }
+
+    @Transactional
+    public List<PrijavljenStudent> dodajNaSpisak(Long grupaId, List<String> emailovi, Authentication auth) {
         Grupa grupa = grupaRepository.findByIdZaIzmenu(grupaId)
                 .orElseThrow(() -> new ResourceNotFoundException("Grupa ne postoji"));
-        predmetId(grupa);
-
-        if (prijavljanStudentRepository.existsByStudent_IdAndGrupa_Id(student.getId(), grupaId)) {
-            throw new ConflictException("Student je vec prijavljen u grupu");
-        }
-
+        proveriProfesora(auth, grupa);
         VremeTermina.proveriPrePocetka(grupa.getTermin(), LocalDateTime.now(clock));
-
-        PrijavljenStudent prijavljenStudent = new PrijavljenStudent();
-        prijavljenStudent.setStudent(student);
-        prijavljenStudent.setGrupa(grupa);
-
-        return prijavljanStudentRepository.save(prijavljenStudent).getId();
+        Set<Long> prijavljeni = prijavljanStudentRepository.findByGrupa_Id(grupaId).stream()
+                .map(prijava -> prijava.getStudent().getId()).collect(Collectors.toSet());
+        Map<Long, Student> studenti = new LinkedHashMap<>();
+        for (String email : emailovi) {
+            Student student = studentRepository.findByEmailIgnoreCase(email)
+                    .orElseThrow(() -> new ResourceNotFoundException("Student nije pronađen: " + email));
+            studenti.put(student.getId(), student);
+        }
+        prijavljanStudentRepository.saveAllAndFlush(studenti.values().stream()
+                .filter(student -> !prijavljeni.contains(student.getId()))
+                .map(student -> {
+                    PrijavljenStudent prijava = new PrijavljenStudent();
+                    prijava.setStudent(student);
+                    prijava.setGrupa(grupa);
+                    return prijava;
+                }).toList());
+        return prijavljanStudentRepository.findByGrupa_Id(grupaId);
     }
 
     @Transactional(readOnly = true)

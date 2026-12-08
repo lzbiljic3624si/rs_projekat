@@ -1,0 +1,685 @@
+/* ============================================================================
+   app.css — izgled aplikacije: raspored VS Code-a + boje Vim teme "Gruvbox"
+   ============================================================================
+   Sve boje su CSS promenljive (--ime) na jednom mestu. Ista paleta se koristi
+   i za Monaco temu (js/editor/theme.js), pa editor i okvir izgledaju kao celina.
+   Gruvbox (github.com/morhetz/gruvbox) je jedna od najpopularnijih Vim tema.
+   ========================================================================= */
+
+:root {
+  /* Pozadine (od najtamnije) */
+  --bg-hard: #1d2021;
+  --bg: #282828;
+  --bg-soft: #32302f;
+  --bg1: #3c3836;
+  --bg2: #504945;
+  --bg3: #665c54;
+  /* Tekst (od najsvetlijeg) */
+  --fg: #ebdbb2;
+  --fg2: #d5c4a1;
+  --fg3: #bdae93;
+  --fg4: #a89984;
+  --gray: #928374;
+  /* Akcentne boje */
+  --red: #fb4934;
+  --green: #b8bb26;
+  --yellow: #fabd2f;
+  --blue: #83a598;
+  --purple: #d3869b;
+  --aqua: #8ec07c;
+  --orange: #fe8019;
+
+  --border: #3c3836;
+  --font-ui: 'Segoe UI', system-ui, -apple-system, Ubuntu, 'Noto Sans', sans-serif;
+  --font-code: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, 'DejaVu Sans Mono', monospace;
+
+  /* Dimenzije koje menja korisnik (prevlačenjem) — vidi js/ui/layout.js */
+  --sidebar-width: 250px;
+  --panel-height: 220px;
+}
+
+/* ---- Codicon ikonice --------------------------------------------------------
+   Monaco sa sobom donosi font "codicon" (iste ikonice kao VS Code). Monaco ga
+   registruje tek kad se učita, pa font i kodove ikonica koje koristimo
+   navodimo i ovde — ikonice su vidljive odmah, i pre nego što se Monaco učita. */
+@font-face {
+  font-family: 'codicon';
+  src: url('../../../node_modules/monaco-editor/min/vs/base/browser/ui/codicons/codicon/codicon.ttf') format('truetype');
+}
+.codicon {
+  font: normal normal normal 16px/1 codicon;
+  display: inline-block;
+  text-decoration: none;
+  text-rendering: auto;
+  text-align: center;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+.codicon-files::before { content: '\eaf0'; }
+.codicon-play::before { content: '\eb2c'; }
+.codicon-warning::before { content: '\ea6c'; }
+.codicon-error::before { content: '\ea87'; }
+.codicon-info::before { content: '\ea74'; }
+.codicon-screen-full::before { content: '\eb4c'; }
+.codicon-keyboard::before { content: '\ea65'; }
+.codicon-new-file::before { content: '\ea7f'; }
+.codicon-folder-opened::before { content: '\eaf7'; }
+.codicon-folder::before { content: '\ea83'; }
+.codicon-refresh::before { content: '\eb37'; }
+.codicon-collapse-all::before { content: '\eac5'; }
+.codicon-debug-stop::before { content: '\ead7'; }
+.codicon-clear-all::before { content: '\eabf'; }
+.codicon-close::before { content: '\ea76'; }
+.codicon-chevron-right::before { content: '\eab6'; }
+.codicon-chevron-down::before { content: '\eab4'; }
+.codicon-file::before { content: '\ea7b'; }
+.codicon-file-code::before { content: '\eae9'; }
+.codicon-circle-filled::before { content: '\ea71'; }
+.codicon-sync::before { content: '\ea77'; }
+.codicon-check::before { content: '\eab2'; }
+.codicon-pass::before { content: '\eba4'; }
+
+/* ---- Osnova -------------------------------------------------------------------- */
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--bg-hard);
+  color: var(--fg);
+  font: 13px/1.4 var(--font-ui);
+  user-select: none; /* kao u desktop aplikacijama: UI se ne selektuje mišem */
+}
+button { font: inherit; color: inherit; }
+kbd {
+  display: inline-block;
+  min-width: 1.6em;
+  padding: 0 5px;
+  border: 1px solid var(--bg3);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--bg1);
+  color: var(--fg);
+  font: 12px/1.6 var(--font-code);
+  text-align: center;
+}
+[hidden] { display: none !important; }
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg4);
+  cursor: pointer;
+}
+.icon-button:hover:not(:disabled) { background: var(--bg1); color: var(--fg); }
+.icon-button:disabled { opacity: 0.35; cursor: default; }
+.icon-button.run { color: var(--green); }
+.icon-button.stop:not(:disabled) { color: var(--red); }
+.text-button {
+  border: 1px solid var(--bg2);
+  border-radius: 4px;
+  background: var(--bg1);
+  color: var(--fg3);
+  font-size: 11px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.text-button:disabled { opacity: 0.4; cursor: default; }
+
+/* ---- Glavni raspored ------------------------------------------------------------ */
+.app { flex: 1; display: flex; min-height: 0; }
+.app.sidebar-hidden .sidebar,
+.app.sidebar-hidden #sidebar-resizer { display: none; }
+
+.activity-bar {
+  width: 48px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 4px;
+  background: var(--bg-hard);
+  border-right: 1px solid var(--border);
+}
+.activity-item {
+  position: relative;
+  width: 48px;
+  height: 46px;
+  border: 0;
+  background: transparent;
+  color: var(--gray);
+  cursor: pointer;
+}
+.activity-item .codicon { font-size: 24px; }
+.activity-item:hover, .activity-item.active { color: var(--fg); }
+.activity-item.active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  background: var(--yellow);
+}
+.activity-spacer { flex: 1; }
+
+.sidebar {
+  width: var(--sidebar-width);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-hard);
+}
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 35px;
+  padding: 0 8px 0 20px;
+}
+.sidebar-title { font-size: 11px; letter-spacing: 0.6px; color: var(--fg4); }
+.sidebar-actions { display: flex; gap: 2px; }
+.explorer-root-name {
+  padding: 3px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+  color: var(--fg3);
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.explorer-tree { flex: 1; overflow: auto; padding-bottom: 12px; }
+
+.resizer { flex: none; background: transparent; transition: background 0.15s; }
+.resizer:hover, .resizer.dragging { background: var(--bg3); }
+.resizer-vertical { width: 4px; cursor: col-resize; }
+.resizer-horizontal { height: 4px; cursor: row-resize; }
+
+.workbench {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+}
+.workbench.panel-hidden .panel,
+.workbench.panel-hidden #panel-resizer { display: none; }
+
+/* ---- Tabovi ---------------------------------------------------------------------- */
+.tabs {
+  height: 35px;
+  flex: none;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--bg-hard);
+  scrollbar-width: thin;
+}
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 0 6px 0 12px;
+  border: 0;
+  border-right: 1px solid var(--border);
+  background: var(--bg-hard);
+  color: var(--fg4);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tab:hover { background: var(--bg-soft); }
+.tab.active { background: var(--bg); color: var(--fg); }
+.tab.active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--yellow);
+}
+.tab-icon { color: var(--orange); font-size: 14px; }
+.tab-label { overflow: hidden; text-overflow: ellipsis; }
+.tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--fg4);
+  visibility: hidden;
+}
+.tab-close .codicon { font-size: 14px; }
+.tab:hover .tab-close, .tab.active .tab-close, .tab.dirty .tab-close { visibility: visible; }
+.tab-close:hover { background: var(--bg2); color: var(--fg); }
+/* Nesačuvan fajl: tačkica umesto X (kao u VS Code-u); na hover ponovo X */
+.tab.dirty .tab-close .codicon::before { content: '\ea71'; }
+.tab.dirty .tab-close:hover .codicon::before { content: '\ea76'; }
+
+/* ---- Editor i preklapanja ----------------------------------------------------------- */
+.editor-area { position: relative; flex: 1; min-height: 0; }
+.editor { position: absolute; inset: 0; }
+
+.welcome, .loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  z-index: 5;
+}
+.welcome-inner { max-width: 760px; padding: 24px; }
+.welcome-logo { font: 700 56px/1 var(--font-code); letter-spacing: -1px; }
+.logo-vim { color: var(--green); }
+.logo-kod { color: var(--yellow); }
+.welcome-subtitle { margin: 8px 0 28px; color: var(--fg4); font-size: 16px; }
+.welcome-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.welcome h3 { margin: 0 0 10px; color: var(--fg2); font-size: 14px; font-weight: 600; }
+.welcome ul { margin: 0; padding-left: 18px; color: var(--fg3); }
+.welcome li { margin: 7px 0; }
+
+.loading-inner { text-align: center; color: var(--fg4); max-width: 640px; padding: 24px; }
+.loading.error .loading-inner { color: var(--fg); text-align: left; user-select: text; }
+.loading.error .spinner { display: none; }
+.loading pre {
+  margin: 12px 0 0;
+  padding: 10px;
+  background: var(--bg-hard);
+  border-left: 3px solid var(--red);
+  white-space: pre-wrap;
+  font: 12px/1.5 var(--font-code);
+}
+.spinner {
+  width: 32px;
+  height: 32px;
+  margin: 0 auto 12px;
+  border: 3px solid var(--bg2);
+  border-top-color: var(--yellow);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.spin { animation: spin 1s linear infinite; }
+
+/* ---- Vim komandna linija (sadržaj pravi monaco-vim) ------------------------------------ */
+.vim-cmdline {
+  display: none; /* monaco-vim postavlja style.display = 'block' kad je Vim aktivan */
+  flex: none;
+  height: 22px;
+  padding: 0 10px;
+  background: var(--bg);
+  border-top: 1px solid var(--bg1);
+  color: var(--fg3);
+  font: 13px/21px var(--font-code);
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: text;
+}
+.vim-cmdline input {
+  width: 70%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+}
+.vim-cmdline .vim-notification { margin-left: 12px; color: var(--yellow); }
+
+/* ---- Donji panel ------------------------------------------------------------------------- */
+.panel {
+  height: var(--panel-height);
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--bg-hard);
+  border-top: 1px solid var(--border);
+}
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  flex: none;
+  padding: 0 8px 0 12px;
+}
+.panel-tabs { display: flex; gap: 18px; height: 100%; }
+.panel-tab {
+  position: relative;
+  border: 0;
+  background: transparent;
+  color: var(--gray);
+  font-size: 11px;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+}
+.panel-tab:hover, .panel-tab.active { color: var(--fg); }
+.panel-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  height: 1px;
+  background: var(--fg);
+}
+.badge {
+  display: inline-block;
+  min-width: 18px;
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--bg2);
+  color: var(--fg);
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+}
+.panel-actions { display: flex; gap: 2px; }
+.panel-view { flex: 1; min-height: 0; overflow: auto; }
+.terminal-view { padding: 4px 12px 8px; overflow: hidden; }
+.terminal-view:not([hidden]) { display: flex; flex-direction: column; }
+#terminal-screen { flex: 1; min-height: 0; }
+#terminal-status { margin: 0 0 4px; color: var(--fg3); }
+#terminal-reopen { align-self: flex-start; margin-bottom: 4px; }
+
+/* Problemi */
+.problems-view { padding: 2px 0 8px; user-select: text; }
+.problems-empty { padding: 8px 20px; color: var(--gray); }
+.problem-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  color: var(--fg2);
+  font-weight: 600;
+}
+.problem-file .count { color: var(--gray); font-weight: 400; }
+.problem {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 12px 2px 30px;
+  cursor: pointer;
+}
+.problem:hover { background: var(--bg-soft); }
+.problem .codicon { flex: none; font-size: 14px; position: relative; top: 2px; }
+.problem .message { color: var(--fg2); }
+.problem .source {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 3px;
+  font-size: 11px;
+  background: var(--bg1);
+  color: var(--fg4);
+}
+.problem .source.javac { background: #3f3a2b; color: var(--yellow); }
+.problem .pos { flex: none; color: var(--gray); font-size: 12px; }
+.sev-error { color: var(--red); }
+.sev-warning { color: var(--yellow); }
+.sev-info { color: var(--blue); }
+
+/* Izlaz */
+.output-view { display: flex; flex-direction: column; overflow: hidden; }
+.output-log {
+  flex: 1;
+  margin: 0;
+  padding: 6px 12px;
+  overflow: auto;
+  color: var(--fg2);
+  font: 13px/1.45 var(--font-code);
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+.out-stderr { color: var(--red); }
+.out-system { color: var(--gray); }
+.out-command { color: var(--aqua); }
+.out-success { color: var(--green); }
+.out-warning { color: var(--yellow); }
+.out-error { color: var(--red); font-weight: 600; }
+.out-stdin { color: var(--blue); }
+.stdin-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 4px 10px;
+  border-top: 1px solid var(--border);
+}
+.stdin-prompt { color: var(--blue); font: 12px var(--font-code); }
+.stdin-bar input {
+  flex: 1;
+  padding: 3px 6px;
+  border: 1px solid var(--bg2);
+  border-radius: 3px;
+  outline: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px var(--font-code);
+}
+.stdin-bar input:focus { border-color: var(--blue); }
+.stdin-bar input:disabled { opacity: 0.5; }
+
+/* ---- Statusna traka ------------------------------------------------------------------------- */
+.statusbar {
+  display: flex;
+  justify-content: space-between;
+  height: 24px;
+  flex: none;
+  background: var(--bg1);
+  color: var(--fg3);
+  font-size: 12px;
+}
+.statusbar-left, .statusbar-right { display: flex; align-items: stretch; min-width: 0; }
+.sb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  white-space: nowrap;
+}
+button.sb-item { cursor: pointer; }
+button.sb-item:hover { background: var(--bg2); color: var(--fg); }
+.sb-item .codicon { font-size: 14px; }
+/* Oznaka Vim moda u stilu "airline/lualine" statusne linije (sa strelicom na kraju) */
+.sb-mode {
+  padding: 0 18px 0 12px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: var(--bg-hard);
+  background: var(--fg4);
+  clip-path: polygon(0 0, calc(100% - 8px) 0, 100% 50%, calc(100% - 8px) 100%, 0 100%);
+}
+button.sb-mode:hover { color: var(--bg-hard); filter: brightness(1.12); background: var(--fg4); }
+.sb-mode[data-mode='insert'], button.sb-mode[data-mode='insert']:hover { background: var(--blue); }
+.sb-mode[data-mode='visual'], button.sb-mode[data-mode='visual']:hover { background: var(--orange); }
+.sb-mode[data-mode='replace'], button.sb-mode[data-mode='replace']:hover { background: var(--red); }
+.sb-mode[data-mode='off'], button.sb-mode[data-mode='off']:hover { background: var(--bg2); color: var(--fg4); font-weight: 400; }
+.sb-javac.ok { color: var(--green); }
+.sb-javac.missing { color: var(--yellow); }
+.sb-run { color: var(--aqua); }
+.sb-presenter { background: var(--purple); color: var(--bg-hard); font-weight: 700; }
+
+/* ---- Explorer stablo ---------------------------------------------------------------------- */
+.tree-row {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  padding-right: 8px;
+  color: var(--fg3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tree-row:hover { background: var(--bg-soft); }
+.tree-row.active { background: var(--bg1); color: var(--fg); }
+.tree-row .twistie { width: 16px; flex: none; color: var(--fg4); }
+.tree-row .twistie .codicon { font-size: 14px; }
+.tree-row .kind { margin-right: 5px; font-size: 15px; }
+.tree-row .kind.folder { color: var(--yellow); }
+.tree-row .kind.java { color: var(--orange); }
+.tree-row .kind.file { color: var(--fg4); }
+.tree-row .name { overflow: hidden; text-overflow: ellipsis; }
+.tree-row.dirty .name::after { content: ' ●'; color: var(--fg4); }
+.tree-message { padding: 4px 20px; color: var(--gray); }
+
+/* ---- Prezentacijski mod i prikaz tastera ------------------------------------------------------ */
+body.presenter { font-size: 15px; }
+body.presenter .statusbar { height: 30px; font-size: 14px; }
+body.presenter .tabs { height: 40px; }
+body.presenter .tree-row { height: 26px; }
+body.presenter .output-log { font-size: 17px; }
+
+/* Dole na sredini (kao screenkey), da se ne preklapa sa obaveštenjima desno */
+.keys-overlay {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: 64px;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 1000;
+}
+.key-chip {
+  padding: 8px 14px;
+  border: 1px solid var(--bg3);
+  border-radius: 8px;
+  background: rgba(29, 32, 33, 0.94);
+  color: var(--fg);
+  font: 700 24px/1 var(--font-code);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  transition: opacity 0.6s;
+}
+.key-chip.fading { opacity: 0; }
+
+/* ---- Obaveštenja (toast) ------------------------------------------------------------------------ */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 1001;
+}
+.toast {
+  min-width: 280px;
+  max-width: 480px;
+  padding: 10px 14px;
+  border-left: 3px solid var(--blue);
+  border-radius: 4px;
+  background: var(--bg1);
+  color: var(--fg);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45);
+  user-select: text;
+  white-space: pre-wrap;
+}
+.toast.error { border-left-color: var(--red); }
+.toast.warning { border-left-color: var(--yellow); }
+.toast.success { border-left-color: var(--green); }
+
+/* Tanje trake za skrolovanje, usklađene sa temom */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: rgba(102, 92, 84, 0.6); border-radius: 5px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(124, 111, 100, 0.8); }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Ispitni panel */
+.codicon-exam::before { content: '\eafc'; }
+.exam-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(370px, 39vw);
+  flex: 0 0 auto;
+  min-width: 0;
+  border-inline-start: 1px solid var(--border);
+  background: var(--bg-hard);
+  color: var(--fg);
+}
+.exam-panel[hidden], .exam-clock[hidden] { display: none; }
+.exam-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.exam-heading > div { min-width: 0; }
+.exam-heading h2 { margin: 0; font-size: 17px; }
+.exam-heading p { margin: 3px 0 0; overflow-wrap: anywhere; color: var(--fg3); }
+.exam-heading p:empty, .exam-feedback:empty { display: none; }
+.exam-feedback {
+  margin: 10px 16px 0;
+  color: var(--aqua);
+  overflow-wrap: anywhere;
+}
+.exam-feedback.exam-error { color: var(--orange); }
+.exam-body { display: grid; gap: 14px; align-content: start; padding: 14px 16px 20px; overflow: auto; }
+.exam-body[inert] { opacity: .72; }
+.exam-section, .exam-stack { display: grid; gap: 10px; min-width: 0; }
+.exam-section { padding-top: 12px; border-top: 1px solid var(--border); }
+.exam-section h3 { margin: 0; font-size: 14px; }
+.exam-detail, .exam-comment p { margin: 0; overflow-wrap: anywhere; color: var(--fg3); white-space: pre-wrap; }
+.exam-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.exam-field { display: grid; gap: 4px; min-width: 0; }
+.exam-field input, .exam-field select, .exam-field textarea {
+  min-width: 0;
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 7px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--bg3);
+  font: inherit;
+  color-scheme: dark;
+}
+.exam-field textarea { resize: vertical; }
+.exam-field :focus-visible, .exam-button:focus-visible, #act-exam:focus-visible, #exam-close:focus-visible {
+  outline: 2px solid var(--yellow);
+  outline-offset: 2px;
+}
+.exam-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.exam-button {
+  min-height: 30px;
+  padding: 5px 8px;
+  width: fit-content;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+  background: var(--bg1);
+  border: 1px solid var(--bg3);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.exam-button:hover { background: var(--bg2); }
+.exam-primary { color: var(--bg-hard); background: var(--yellow); border-color: var(--yellow); font-weight: 600; }
+.exam-primary:hover { color: var(--bg-hard); background: var(--fg); }
+.exam-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.exam-row small { display: block; margin-top: 2px; color: var(--fg3); }
+.exam-list { margin: 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.exam-comment { display: grid; gap: 5px; }
+.exam-clock { font-variant-numeric: tabular-nums; color: var(--fg); }
+.exam-clock.exam-urgent { color: var(--yellow); }
+.monaco-editor .exam-todo-line { background-color: #fabd2f29; }
+.monaco-editor .exam-comment-line { background-color: #83a59838; }

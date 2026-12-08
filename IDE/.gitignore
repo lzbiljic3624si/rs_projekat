@@ -1,0 +1,7 @@
+node_modules/
+dist/
+out/
+*.class
+.DS_Store
+Thumbs.db
+# package-lock.json NAMERNO nije ovde: posle prve uspešne instalacije ga sačuvajte (studenti: npm ci)

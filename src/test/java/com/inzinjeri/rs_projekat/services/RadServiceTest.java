@@ -53,7 +53,8 @@ class RadServiceTest {
     private final PrijavljenStudentRepository prijave = mock(PrijavljenStudentRepository.class);
     private final PredajePredmetRepository predmeti = mock(PredajePredmetRepository.class);
     private final RadService service = new RadService(radovi, studenti, zadaci, prijave, predmeti,
-            Clock.fixed(Instant.parse("2030-06-15T08:30:00Z"), ZoneId.of("Europe/Belgrade")), mock(GitHubService.class));
+            Clock.fixed(Instant.parse("2030-06-15T08:30:00Z"), ZoneId.of("Europe/Belgrade")), mock(GitHubService.class),
+            mock(RadnaKopijaService.class));
     private final Authentication auth = new UsernamePasswordAuthenticationToken("student@example.com", null);
     private final Authentication profesor = new UsernamePasswordAuthenticationToken("profesor@example.com", null);
 

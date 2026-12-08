@@ -32,7 +32,8 @@ class ControllerHttpTest {
     private final ZadatakService zadaci = mock(ZadatakService.class);
     private final Authentication auth = new UsernamePasswordAuthenticationToken("student@test.rs", null);
     private final MockMvc mvc = MockMvcBuilders.standaloneSetup(
-            new PredmetController(predmeti), new PrijavaController(prijave), new RadController(radovi),
+            new PredmetController(predmeti), new PrijavaController(prijave),
+            new RadController(radovi, mock(com.inzinjeri.rs_projekat.services.RadnaKopijaService.class)),
             new RokController(raspored), new UcionicaController(raspored),
             new TerminController(raspored), new GrupaController(raspored), new ZadatakController(zadaci))
             .setControllerAdvice(new GlobalExceptionHandler()).build();
@@ -90,7 +91,7 @@ class ControllerHttpTest {
         when(prijave.prijavaZaGrupu(3L, auth)).thenReturn(List.of(prijava));
 
         mvc.perform(post("/api/prijave/grupa/3").principal(auth))
-                .andExpect(status().isCreated()).andExpect(content().string("8"));
+                .andExpect(status().isOk()).andExpect(content().string("8"));
         mvc.perform(get("/api/prijave/moje").principal(auth)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").value(8))
                 .andExpect(jsonPath("$[0].status").doesNotExist());

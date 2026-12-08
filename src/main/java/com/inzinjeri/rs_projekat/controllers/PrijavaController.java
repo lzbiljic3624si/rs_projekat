@@ -3,6 +3,10 @@ package com.inzinjeri.rs_projekat.controllers;
 import com.inzinjeri.rs_projekat.controllers.response.PrijavljenStudentResponse;
 import com.inzinjeri.rs_projekat.controllers.request.PrijavaEditRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
 import com.inzinjeri.rs_projekat.services.PrijavaService;
 import com.inzinjeri.rs_projekat.utils.EntityMappers;
 import lombok.RequiredArgsConstructor;
@@ -22,7 +26,7 @@ public class PrijavaController {
     private final PrijavaService prijavaService;
 
     @PutMapping("/edit/{id}")
-    @PreAuthorize("hasAnyRole('STUDENT', 'PROFESOR')")
+    @PreAuthorize("hasRole('PROFESOR')")
     public PrijavljenStudentResponse izmeni(@PathVariable Long id, @Valid @RequestBody PrijavaEditRequest request,
                                            Authentication auth) {
         return EntityMappers.toResponse(prijavaService.izmeni(id, request, auth));
@@ -42,9 +46,18 @@ public class PrijavaController {
     }
 
     @PostMapping("/grupa/{grupaId}")
-    @ResponseStatus(HttpStatus.CREATED)
     public Long prijaviSe(@PathVariable Long grupaId, Authentication auth) {
         return  prijavaService.prijaviSe(grupaId, auth);
+    }
+
+    public record SpisakRequest(@NotEmpty @Size(max = 200) List<@NotBlank @Email String> emailovi) {}
+
+    @PostMapping("/grupa/{grupaId}/spisak")
+    @PreAuthorize("@pristupService.profesorPredajePredmetGrupe(authentication, #grupaId)")
+    public List<PrijavljenStudentResponse> dodajNaSpisak(@PathVariable Long grupaId,
+            @Valid @RequestBody SpisakRequest request, Authentication auth) {
+        return prijavaService.dodajNaSpisak(grupaId, request.emailovi(), auth)
+                .stream().map(EntityMappers::toResponse).toList();
     }
 
     @GetMapping("/moje")

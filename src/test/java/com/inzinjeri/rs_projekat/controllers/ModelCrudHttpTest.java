@@ -30,6 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         RadService.class, PrijavaService.class, PristupService.class})
 class ModelCrudHttpTest {
     @MockitoBean GitHubService github;
+    @MockitoBean RadnaKopijaService radneKopije;
     @MockitoBean RokRepository rokovi;
     @Autowired MockMvc mvc;
     @MockitoBean PredmetRepository predmeti;
@@ -258,13 +259,14 @@ class ModelCrudHttpTest {
     }
 
     @Test
-    void studentMenjaSamoGrupuSvojePrijave() throws Exception {
+    void studentNeMozeSamDaPromeniGrupuNaSpisku() throws Exception {
         Grupa nova = new Grupa(); nova.setId(11L); nova.setTermin(grupa.getTermin());
         when(grupe.findByIdZaIzmenu(11L)).thenReturn(Optional.of(nova));
         mvc.perform(put("/api/prijave/edit/10").with(student()).contentType("application/json")
                 .content("{\"grupaId\":11,\"studentId\":999}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.grupa.id").value(11));
+                .andExpect(status().isForbidden());
         assertSame(student, prijava.getStudent());
+        assertEquals(3L, prijava.getGrupa().getId());
     }
 
     @Test
@@ -278,12 +280,12 @@ class ModelCrudHttpTest {
         Grupa nova = new Grupa(); nova.setId(11L); nova.setTermin(grupa.getTermin());
         when(grupe.findByIdZaIzmenu(11L)).thenReturn(Optional.of(nova));
         when(prijave.existsByStudent_IdAndGrupa_Id(7L,11L)).thenReturn(true);
-        mvc.perform(put("/api/prijave/edit/10").with(student()).contentType("application/json")
+        mvc.perform(put("/api/prijave/edit/10").with(profesor()).contentType("application/json")
                 .content("{\"grupaId\":11}")).andExpect(status().isConflict());
         when(prijave.existsByStudent_IdAndGrupa_Id(7L,11L)).thenReturn(false);
         Termin prosli = new Termin(); prosli.setPredmet(predmet); prosli.setDatum(LocalDate.of(2030,6,14));
         prosli.setVremePocetak(LocalTime.of(10,0)); prosli.setVremeKraj(LocalTime.of(12,0)); nova.setTermin(prosli);
-        mvc.perform(put("/api/prijave/edit/10").with(student()).contentType("application/json")
+        mvc.perform(put("/api/prijave/edit/10").with(profesor()).contentType("application/json")
                 .content("{\"grupaId\":11}")).andExpect(status().isConflict());
         assertEquals(3L, prijava.getGrupa().getId()); verify(prijave, never()).saveAndFlush(any());
     }
@@ -312,7 +314,7 @@ class ModelCrudHttpTest {
     @Test
     void prijavaSeNeMenjaPoslePocetkaIliPreuzimanja() throws Exception {
         vreme("10:00:00");
-        mvc.perform(put("/api/prijave/edit/10").with(student()).contentType("application/json")
+        mvc.perform(put("/api/prijave/edit/10").with(profesor()).contentType("application/json")
                 .content("{\"grupaId\":3}")).andExpect(status().isConflict());
         vreme("09:00:00"); when(radovi.existsByStudent_IdAndZadatak_Grupa_Id(7L,3L)).thenReturn(true);
         mvc.perform(delete("/api/prijave/delete/10").with(student())).andExpect(status().isConflict());

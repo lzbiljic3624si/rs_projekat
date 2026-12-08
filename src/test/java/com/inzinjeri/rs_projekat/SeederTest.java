@@ -92,8 +92,8 @@ class SeederTest {
 
         assertEquals(5, komentari.count());
         assertEquals(radIds, radovi.findAll().stream().map(r -> r.getId()).sorted().toList());
-        for (var radId : radIds) {
-            assertEquals(1, komentari.findByRad_IdOrderByPutanjaFajlaAscBrojLinijeAsc(radId).size());
+        for (int i = 0; i < radIds.size(); i++) {
+            assertEquals(i < 5 ? 1 : 0, komentari.findByRad_IdOrderByPutanjaFajlaAscBrojLinijeAsc(radIds.get(i)).size());
         }
         var komentarIds = komentari.findAll().stream().map(k -> k.getId()).sorted().toList();
         seeder.run();
@@ -103,7 +103,7 @@ class SeederTest {
     @Test
     void pocetniRadoviImajuValidneKomentareBezDupliranjaPriPonovnomPokretanju() throws Exception {
         assertEquals(5, komentari.count());
-        for (var rad : radovi.findAll()) {
+        for (var rad : radovi.findAll(org.springframework.data.domain.Sort.by("id")).stream().limit(5).toList()) {
             var lista = komentari.findByRad_IdOrderByPutanjaFajlaAscBrojLinijeAsc(rad.getId());
             assertEquals(1, lista.size());
             var komentar = lista.getFirst();

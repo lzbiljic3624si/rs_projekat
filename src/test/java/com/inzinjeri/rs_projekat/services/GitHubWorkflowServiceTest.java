@@ -35,7 +35,8 @@ class GitHubWorkflowServiceTest {
     private final GitHubService github = mock(GitHubService.class);
     private final RokRepository rokovi = mock(RokRepository.class);
     private final Clock clock = Clock.fixed(Instant.parse("2030-06-15T08:30:00Z"), ZoneId.of("Europe/Belgrade"));
-    private final RadService radService = new RadService(radovi, studenti, zadaci, prijave, predaje, clock, github);
+    private final RadService radService = new RadService(radovi, studenti, zadaci, prijave, predaje, clock, github,
+            mock(RadnaKopijaService.class));
     private final ZadatakService zadatakService = new ZadatakService(zadaci, grupe, studenti, prijave,
             predaje, radovi, clock, github, rokovi);
     private final Authentication studentAuth = auth("pperic2126si@raf.rs", "STUDENT");
@@ -118,7 +119,8 @@ class GitHubWorkflowServiceTest {
     void ponovniPocetakPosleRokaZaPredajuNeMenjaRad() {
         when(radovi.findByStudentIZadatakZaIzmenu(7L,5L)).thenReturn(Optional.of(rad));
         Clock posleRoka = Clock.fixed(Instant.parse("2030-06-15T10:05:01Z"), ZoneId.of("Europe/Belgrade"));
-        RadService service = new RadService(radovi, studenti, zadaci, prijave, predaje, posleRoka, github);
+        RadService service = new RadService(radovi, studenti, zadaci, prijave, predaje, posleRoka, github,
+                mock(RadnaKopijaService.class));
 
         assertThrows(ConflictException.class, () -> service.zapocni(5L, studentAuth));
 

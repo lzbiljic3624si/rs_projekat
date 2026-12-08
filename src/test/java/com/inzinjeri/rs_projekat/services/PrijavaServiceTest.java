@@ -30,34 +30,23 @@ class PrijavaServiceTest {
     private final Authentication profesorAuth = auth("profesor@test.rs", "ROLE_PROFESOR");
 
     @Test
-    void studentSeDirektnoPrijavljujeUGrupu() {
-        Student student = new Student();
-        student.setId(2L);
-        Grupa grupa = grupa();
-        when(studenti.pronadjiPoEmailu(studentAuth.getName())).thenReturn(Optional.of(student));
-        when(grupe.findById(3L)).thenReturn(Optional.of(grupa));
-        when(grupe.findByIdZaIzmenu(3L)).thenReturn(Optional.of(grupa));
-        when(prijave.save(any())).thenAnswer(call -> {
-            PrijavljenStudent prijava = call.getArgument(0);
-            prijava.setId(8L);
-            return prijava;
-        });
-
+    void studentPotvrdjujePostojecuPrijavu() {
+        PrijavljenStudent prijava = new PrijavljenStudent();
+        prijava.setId(8L);
+        prijava.setGrupa(grupa());
+        when(prijave.getStudentByEmail(studentAuth.getName())).thenReturn(List.of(prijava));
         assertEquals(8L, service.prijaviSe(3L, studentAuth));
-        verify(prijave).save(argThat(prijava -> prijava.getStudent() == student
-                && prijava.getGrupa() == grupa));
+        assertEquals(8L, service.prijaviSe(3L, studentAuth));
+        verify(prijave, never()).save(any());
     }
 
     @Test
-    void ponovljenaPrijavaSeOdbija() {
-        Student student = new Student();
-        student.setId(2L);
-        when(studenti.pronadjiPoEmailu(studentAuth.getName())).thenReturn(Optional.of(student));
-        when(grupe.findById(3L)).thenReturn(Optional.of(grupa()));
-        when(grupe.findByIdZaIzmenu(3L)).thenReturn(Optional.of(grupa()));
-        when(prijave.existsByStudent_IdAndGrupa_Id(2L, 3L)).thenReturn(true);
-
-        assertThrows(ConflictException.class, () -> service.prijaviSe(3L, studentAuth));
+    void prijavljeniStudentNeMozeDaPredjeUDruguGrupu() {
+        PrijavljenStudent prijava = new PrijavljenStudent();
+        prijava.setId(8L);
+        prijava.setGrupa(grupa());
+        when(prijave.getStudentByEmail(studentAuth.getName())).thenReturn(List.of(prijava));
+        assertThrows(ForbiddenException.class, () -> service.prijaviSe(9L, studentAuth));
         verify(prijave, never()).save(any());
     }
 
@@ -91,14 +80,15 @@ class PrijavaServiceTest {
     @Test
     void nepostojeciPodaciINepotpunaGrupaSeOdbijaju() {
         assertThrows(ForbiddenException.class, () -> service.prijaviSe(3L, studentAuth));
-        when(studenti.pronadjiPoEmailu(studentAuth.getName())).thenReturn(Optional.of(new Student()));
-        assertThrows(ResourceNotFoundException.class, () -> service.prijaviSe(3L, studentAuth));
+        assertThrows(ResourceNotFoundException.class,
+                () -> service.dodajNaSpisak(3L, List.of(studentAuth.getName()), profesorAuth));
         assertThrows(ResourceNotFoundException.class, () -> service.prijavaZaGrupu(3L, profesorAuth));
         Grupa grupa = grupa();
         grupa.setTermin(null);
         when(grupe.findById(3L)).thenReturn(Optional.of(grupa));
         when(grupe.findByIdZaIzmenu(3L)).thenReturn(Optional.of(grupa));
-        assertThrows(ConflictException.class, () -> service.prijaviSe(3L, studentAuth));
+        assertThrows(ConflictException.class,
+                () -> service.dodajNaSpisak(3L, List.of(studentAuth.getName()), profesorAuth));
         verify(prijave, never()).save(any());
     }
 

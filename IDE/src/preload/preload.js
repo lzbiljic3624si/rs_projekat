@@ -1,0 +1,80 @@
+/**
+ * ============================================================================
+ *  preload.js — MOST između renderera (stranice) i main procesa
+ * ============================================================================
+ *
+ *  Preload se izvršava u rendereru PRE stranice, ali u odvojenom "svetu"
+ *  (contextIsolation). Ima pristup Electron IPC-u, a stranica nema.
+ *  Preko contextBridge.exposeInMainWorld izlažemo stranici TAČNO ONE funkcije
+ *  koje joj trebaju — kao "šalter" sa jasnim spiskom usluga (obrazac Fasada).
+ *
+ *  ŠTA NIKAKO NE RADITI:
+ *    exposeInMainWorld('ipc', ipcRenderer)   // stranica bi mogla da šalje BILO ŠTA
+ *  Umesto toga: po jedna funkcija za svaku dozvoljenu akciju (ispod).
+ *
+ *  OGRANIČENJE SANDBOX-A (Electron 45): sandboxed preload sme da učita SAMO
+ *  modul 'electron'. Zato su imena kanala napisana ovde direktno, a ne u
+ *  zajedničkom fajlu — require('./kanali') bi ovde pukao i window.electronAPI
+ *  ne bi postojao (test/preload.test.js to proverava).
+ */
+'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+/**
+ * Pretplata na događaje iz main procesa. Vraća funkciju za odjavu.
+ * Callback-u NE prosleđujemo Electron-ov event objekat (u njemu je i
+ * `sender`, preko kog bi stranica mogla da šalje proizvoljne poruke).
+ */
+function subscribe(channel, callback) {
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+contextBridge.exposeInMainWorld('electronAPI', {
+  // --- informacije ---------------------------------------------------------
+  getAppInfo: () => ipcRenderer.invoke('app:get-info'),
+
+  // --- dijalozi ----------------------------------------------------------------
+  openFileDialog: () => ipcRenderer.invoke('dialog:open-file'),
+  openFolderDialog: () => ipcRenderer.invoke('dialog:open-folder'),
+  saveFileAs: (suggestedName, content) => ipcRenderer.invoke('dialog:save-as', suggestedName, content),
+
+  // --- fajlovi (main proces proverava da li je putanja dozvoljena) ------------
+  readDirectory: (dirPath) => ipcRenderer.invoke('fs:read-directory', dirPath),
+  readFile: (filePath) => ipcRenderer.invoke('fs:read-file', filePath),
+  writeFile: (filePath, content) => ipcRenderer.invoke('fs:write-file', filePath, content),
+
+  startTerminal: (cwd, cols, rows) => ipcRenderer.invoke('terminal:start', cwd, cols, rows),
+  writeTerminal: (data) => ipcRenderer.invoke('terminal:write', data),
+  resizeTerminal: (cols, rows) => ipcRenderer.invoke('terminal:resize', cols, rows),
+  onTerminalEvent: (callback) => subscribe('terminal:event', callback),
+
+  examIdentity: () => ipcRenderer.invoke('exam:identity'),
+  examLogin: (email, password) => ipcRenderer.invoke('exam:login', email, password),
+  examLogout: () => ipcRenderer.invoke('exam:logout'),
+  examRequest: (method, route, body) => ipcRenderer.invoke('exam:request', method, route, body),
+  examPrepare: (zadatakId, serverCopy) => ipcRenderer.invoke('exam:prepare', zadatakId, serverCopy),
+  examSync: (final) => ipcRenderer.invoke('exam:sync', final),
+  examPublish: (naziv, grupaId) => ipcRenderer.invoke('exam:publish', naziv, grupaId),
+  examReview: (radId) => ipcRenderer.invoke('exam:review', radId),
+  examDownload: (predmetId, filters) => ipcRenderer.invoke('exam:download', predmetId, filters),
+
+  // --- Java ----------------------------------------------------------------------
+  detectJava: (refresh) => ipcRenderer.invoke('java:detect', !!refresh),
+  checkJava: (filePath) => ipcRenderer.invoke('java:check', filePath),
+  runJava: (filePath) => ipcRenderer.invoke('java:run', filePath),
+  stopJava: () => ipcRenderer.send('java:stop'),
+  sendStdin: (text) => ipcRenderer.send('java:stdin', String(text)),
+  closeStdin: () => ipcRenderer.send('java:stdin-close'),
+  onRunEvent: (callback) => subscribe('java:run-event', callback),
+
+  // --- meni i stanje prozora ---------------------------------------------------------
+  onMenuCommand: (callback) => subscribe('menu:command', callback),
+  setDirty: (dirty) => ipcRenderer.send('app:set-dirty', !!dirty),
+  setVimState: (enabled) => ipcRenderer.send('app:vim-state', !!enabled),
+
+  // --- smoke test ------------------------------------------------------------------
+  reportSmoke: (report) => ipcRenderer.send('smoke:report', report),
+});

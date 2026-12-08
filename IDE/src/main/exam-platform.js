@@ -1,0 +1,332 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { homedir, userInfo } = require('node:os');
+const { createHash, randomUUID } = require('node:crypto');
+const { unzipSync } = require('fflate');
+
+const REVISION = 'X-Radna-Revizija';
+const FILE_LIMIT = 2 * 1024 * 1024;
+const TOTAL_LIMIT = 10 * 1024 * 1024;
+const FILE_COUNT = 200;
+const IGNORED = new Set(['.git', '.idea', '.vscode', '.gradle', 'node_modules', 'target', 'out', 'build', 'dist']);
+const OPERATIONS = {
+  GET: /^\/(?:studenti(?:\/me)?|prijave\/(?:moje|grupa\/\d+)|predmet\/all|predaje-predmet\/moji|rokovi|termini|grupe|ucionice|zadaci\/grupa\/\d+|rad\/(?:moj|\d+|predmet\/\d+)|komentar\/rad\/\d+)$/,
+  POST: /^\/(?:prijave\/grupa\/\d+(?:\/spisak)?|rad\/\d+\/(?:zapocni|oceni)|komentar\/rad\/\d+)$/,
+  PUT: /^\/rad\/edit\/\d+$/,
+};
+
+function projectPath(value) {
+  if (typeof value !== 'string' || value.length > 500 || /[\\:*?"<>|\p{Cc}]/u.test(value) ||
+      value.split('/').some((part) => !part || part === '.' || part === '..' ||
+        part.toLowerCase() === '.git' || /[. ]$/.test(part) ||
+        /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(part.split('.')[0].trimEnd()))) {
+    throw new Error('Neispravna relativna putanja projekta: ' + value);
+  }
+  return value;
+}
+
+function initialIdentity() {
+  const username = userInfo().username;
+  const email = process.env.VIMKOD_EMAIL || process.env.EMAIL || process.env.USERPRINCIPALNAME ||
+    (username.includes('@') ? username : process.env.VIMKOD_EMAIL_DOMAIN && username + '@' + process.env.VIMKOD_EMAIL_DOMAIN);
+  return {
+    email: email || '',
+    ime: process.env.VIMKOD_IME || process.env.GIVENNAME || '',
+    prezime: process.env.VIMKOD_PREZIME || process.env.SURNAME || '',
+    brIndeksa: process.env.VIMKOD_INDEKS || process.env.STUDENT_INDEX || '',
+  };
+}
+
+async function exists(filePath) {
+  try {
+    await fs.access(filePath);
+    return true;
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+async function projectFiles(root) {
+  const files = [];
+  let bytes = 0;
+  async function scan(dir, relative) {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name, 'en'))) {
+      if (entry.name.startsWith('.vimkod-') || IGNORED.has(entry.name.toLowerCase()) || /\.class$/i.test(entry.name)) continue;
+      const absolute = path.join(dir, entry.name);
+      const name = projectPath(relative + entry.name);
+      if (entry.isDirectory()) {
+        await scan(absolute, name + '/');
+        continue;
+      }
+      if (!entry.isFile()) throw new Error('Simbolička veza ili poseban fajl u projektu: ' + name);
+      const handle = await fs.open(absolute, 'r');
+      try {
+        const content = Buffer.alloc(FILE_LIMIT + 1);
+        let bytesRead = 0;
+        while (bytesRead < content.length) {
+          const result = await handle.read(content, bytesRead, content.length - bytesRead, bytesRead);
+          if (!result.bytesRead) break;
+          bytesRead += result.bytesRead;
+        }
+        if (bytesRead > FILE_LIMIT) throw new Error('Fajl je veći od 2 MiB: ' + name);
+        bytes += bytesRead;
+        if (bytes > TOTAL_LIMIT || files.length === FILE_COUNT) throw new Error('Projekat može imati do 200 fajlova i 10 MiB.');
+        files.push({ name, content: content.subarray(0, bytesRead) });
+      } finally {
+        await handle.close();
+      }
+    }
+  }
+  await scan(root, '');
+  if (!files.length) throw new Error('Folder projekta nema fajlove za slanje.');
+  return files;
+}
+
+async function unpack(bytes, destination) {
+  let total = 0;
+  const names = new Set();
+  const entries = unzipSync(new Uint8Array(bytes), {
+    filter({ name, originalSize }) {
+      if (name.endsWith('/')) return false;
+      projectPath(name);
+      const key = name.toLowerCase();
+      total += originalSize;
+      if (originalSize > FILE_LIMIT || total > TOTAL_LIMIT || names.size === FILE_COUNT || names.has(key)) {
+        throw new Error('Arhiva projekta ima ponovljene putanje ili prekoračuje ograničenja.');
+      }
+      names.add(key);
+      return true;
+    },
+  });
+  if (!names.size) throw new Error('Arhiva projekta je prazna.');
+  for (const [name, content] of Object.entries(entries)) {
+    const file = path.join(destination, projectPath(name));
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, content, { flag: 'wx' });
+  }
+}
+
+function addFiles(form, files) {
+  for (const { name, content } of files) {
+    form.append('paths', name);
+    form.append('files', new Blob([content]), name.split('/').at(-1));
+  }
+  return form;
+}
+
+function fingerprint(files) {
+  const hash = createHash('sha256');
+  for (const file of files) {
+    hash.update(JSON.stringify([file.name, file.content.length]));
+    hash.update(file.content);
+  }
+  return hash.digest('hex');
+}
+
+class ExamPlatform {
+  constructor({ workspace, dataPath, fetcher = globalThis.fetch }) {
+    this.workspace = workspace;
+    this.dataPath = dataPath;
+    this.fetch = fetcher;
+    this.session = null;
+    this.active = null;
+    this.pending = false;
+  }
+
+  async api(route, { method = 'GET', body, revision, token = this.session?.token } = {}) {
+    const headers = {};
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (revision) headers[REVISION] = revision;
+    if (body && !(body instanceof FormData)) {
+      headers['Content-Type'] = 'application/json';
+      body = JSON.stringify(body);
+    }
+    let response;
+    try {
+      response = await this.fetch(this.base + '/api' + route, {
+        method, headers, body, redirect: 'error', signal: AbortSignal.timeout(60000),
+      });
+    } catch {
+      throw new Error('Veza sa serverom nije dostupna. Proverite adresu i pokušajte ponovo.');
+    }
+    if (!response.ok) {
+      const details = await response.json().catch(() => ({}));
+      throw new Error(details.message || details.detail ||
+        (response.status === 401 ? 'Prijava nije važeća. Prijavite se ponovo.' : 'Server je vratio grešku ' + response.status + '.'));
+    }
+    return response;
+  }
+
+  async login(email, lozinka) {
+    if (this.pending) throw new Error('Sačekajte završetak slanja.');
+    const url = new URL(process.env.VIMKOD_API_URL || 'http://127.0.0.1:6768');
+    const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+    if ((url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) ||
+        url.username || url.password || url.search || url.hash) {
+      throw new Error('VIMKOD_API_URL mora biti HTTPS adresa ili lokalni HTTP server.');
+    }
+    this.base = url.href.replace(/\/$/, '');
+    const response = await this.api('/auth/login', { method: 'POST', body: { email, lozinka }, token: null });
+    const { token, uloga } = await response.json();
+    if (!token || !['STUDENT', 'PROFESOR'].includes(uloga)) throw new Error('Nalog nema ulogu za polaganje ili ocenjivanje.');
+    this.session = { token, uloga, email };
+    this.active = null;
+    return { uloga, email };
+  }
+
+  logout() {
+    if (this.pending) throw new Error('Sačekajte završetak slanja.');
+    this.session = null;
+    this.active = null;
+  }
+
+  async request(method, route, body) {
+    if (!this.session) throw new Error('Prvo se prijavite.');
+    if (typeof route !== 'string' || !Object.hasOwn(OPERATIONS, method) ||
+        !OPERATIONS[method].test(route.split('?')[0]) || route.includes('#') || route.length > 600) {
+      throw new Error('Nepodržan zahtev platforme.');
+    }
+    const response = await this.api(route, { method, body });
+    return response.status === 204 ? null : response.json();
+  }
+
+  verifyRole(role) {
+    if (this.session?.uloga !== role) throw new Error('Za ovu akciju je potrebna odgovarajuća prijava.');
+  }
+
+  async prepare(zadatakId, serverCopy) {
+    this.verifyRole('STUDENT');
+    if (this.pending) throw new Error('Sačekajte završetak slanja.');
+    const attempt = await this.request('POST', '/rad/' + id(zadatakId) + '/zapocni');
+    const responseTime = Date.now();
+    const account = createHash('sha256').update(this.base + '\n' + attempt.rad.student.id).digest('hex');
+    const folder = path.join(this.dataPath(), 'ispiti', account, String(id(attempt.rad.id)));
+    const selected = path.join(folder, 'aktivna');
+    let version = null;
+    let revision;
+    if (!serverCopy && await exists(selected)) {
+      const name = (await fs.readFile(selected, 'utf8')).trim();
+      if (!/^verzija-[A-Za-z0-9]+$/.test(name)) throw new Error('Lokalni zapis radne kopije nije ispravan.');
+      version = path.join(folder, name);
+      revision = (await fs.readFile(path.join(version, 'revizija'), 'utf8')).trim();
+    } else {
+      const response = await this.api('/rad/' + id(attempt.rad.id) + '/radna-kopija');
+      revision = response.headers.get(REVISION);
+      if (!revision) throw new Error('Server nije vratio reviziju projekta.');
+      await fs.mkdir(folder, { recursive: true });
+      version = await fs.mkdtemp(path.join(folder, 'verzija-'));
+      const project = path.join(version, 'projekat');
+      await fs.mkdir(project);
+      await unpack(await response.arrayBuffer(), project);
+      await fs.writeFile(path.join(version, 'revizija'), revision, { flag: 'wx' });
+      await atomicText(selected, path.basename(version));
+    }
+    const directory = path.join(version, 'projekat');
+    const statePath = path.join(version, 'revizija');
+    this.workspace.allowDirectory(directory);
+    this.active = { directory, statePath, revision, radId: attempt.rad.id, hash: null };
+    return { ...attempt, directory, responseTime };
+  }
+
+  async sync(final) {
+    this.verifyRole('STUDENT');
+    if (this.pending || !this.active) throw new Error('Prvo otvorite rad i sačekajte prethodno slanje.');
+    this.pending = true;
+    const work = this.active;
+    try {
+      const files = await projectFiles(work.directory);
+      const hash = fingerprint(files);
+      if (!final && hash === work.hash) return { unchanged: true };
+      const route = '/rad/' + work.radId + (final ? '/predaj' : '/radna-kopija');
+      let response;
+      try {
+        response = await this.api(route, {
+          method: final ? 'POST' : 'PUT',
+          body: addFiles(new FormData(), files),
+          revision: work.revision,
+        });
+      } catch (error) {
+        if (!final) throw error;
+        const current = await this.request('GET', '/rad/' + work.radId).catch(() => null);
+        if (!current || !['PREDAT', 'OCENJEN'].includes(current.status)) throw error;
+        this.active = null;
+        return { rad: current };
+      }
+      if (final) {
+        const rad = await response.json();
+        this.active = null;
+        return { rad };
+      }
+      const revision = response.headers.get(REVISION);
+      if (!revision) throw new Error('Server nije potvrdio reviziju radne kopije.');
+      work.revision = revision;
+      await atomicText(work.statePath, revision);
+      work.hash = hash;
+      return { unchanged: false };
+    } finally {
+      this.pending = false;
+    }
+  }
+
+  async publish(naziv, grupaId, folder) {
+    this.verifyRole('PROFESOR');
+    const files = await projectFiles(folder);
+    const form = new FormData();
+    form.append('naziv', naziv);
+    form.append('grupaId', String(id(grupaId)));
+    const response = await this.api('/zadaci/objavi', { method: 'POST', body: addFiles(form, files) });
+    return response.json();
+  }
+
+  async review(radId) {
+    if (!this.session) throw new Error('Prvo se prijavite.');
+    const response = await this.api('/rad/' + id(radId) + '/download');
+    const root = path.join(this.dataPath(), 'pregledi');
+    await fs.mkdir(root, { recursive: true });
+    const directory = await fs.mkdtemp(path.join(root, 'rad-' + radId + '-'));
+    await unpack(await response.arrayBuffer(), directory);
+    this.workspace.allowDirectory(directory);
+    return directory;
+  }
+
+  async download(predmetId, filters, destination) {
+    this.verifyRole('PROFESOR');
+    const query = new URLSearchParams();
+    for (const key of ['rokId', 'terminId', 'grupaId', 'ucionicaId', 'studentId']) {
+      if (filters[key]) query.set(key, String(id(filters[key])));
+    }
+    const response = await this.api('/rad/predmet/' + id(predmetId) + '/resenja.zip?' + query);
+    const temporary = destination + '.' + randomUUID();
+    try {
+      await fs.writeFile(temporary, Buffer.from(await response.arrayBuffer()), { flag: 'wx' });
+      await fs.rename(temporary, destination);
+    } finally {
+      await fs.rm(temporary, { force: true });
+    }
+  }
+}
+
+async function atomicText(destination, value) {
+  const temporary = destination + '.' + randomUUID();
+  try {
+    await fs.writeFile(temporary, value, { flag: 'wx' });
+    await fs.rename(temporary, destination);
+  } finally {
+    await fs.rm(temporary, { force: true });
+  }
+}
+
+function id(value) {
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error('Izaberite ispravnu stavku.');
+  return value;
+}
+
+function userData(app) {
+  return typeof app.getPath === 'function' ? app.getPath('userData') : path.join(homedir(), 'VimKod');
+}
+
+module.exports = { ExamPlatform, initialIdentity, projectPath, projectFiles, unpack, userData };
