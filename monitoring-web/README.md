@@ -8,8 +8,8 @@ npm.cmd start
 ```
 
 Otvorite [http://localhost:4200](http://localhost:4200) i prijavite se profesorskim nalogom.
-Izaberite učionicu, predmet, ispitni rok i termin. Prikaz se osvežava na 15 sekundi i ručno
-preko dugmeta **Osveži podatke**.
+Izaberite učionicu, predmet, ispitni rok i termin. Monitoring proverava statuse na pet sekundi
+i ažurira podatke u tabeli bez ponovnog učitavanja stranice. Dugme **Osveži podatke** pokreće ručnu proveru.
 
 Razvojni server prosleđuje zahteve sa putanje `/api/` na lokalni Spring Boot server.
 Pri postavljanju produkcijskog builda, poslužite Angular i prosledite `/api/` na Spring Boot

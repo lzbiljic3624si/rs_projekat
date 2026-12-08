@@ -1,6 +1,7 @@
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { RouterTestingHarness } from '@angular/router/testing';
+import { vi } from 'vitest';
 import { appConfig } from './app.config';
 
 describe('Monitoring ispita', () => {
@@ -17,7 +18,10 @@ describe('Monitoring ispita', () => {
     page = harness.routeNativeElement!;
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    vi.useRealTimers();
+    http.verify();
+  });
 
   function setField(id: string, value: string) {
     const field = page.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`)!;
@@ -44,7 +48,8 @@ describe('Monitoring ispita', () => {
     http.expectNone('/api/ucionice');
   });
 
-  it('prikazuje termine iz izabrane učionice i uklanja stare podatke pri promeni učionice', async () => {
+  it('osvežava statuse u izabranom terminu i uklanja stare podatke pri promeni učionice', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     login();
     const rooms = http.expectOne('/api/ucionice');
     expect(rooms.request.headers.get('Authorization')).toBe('Bearer token');
@@ -76,23 +81,44 @@ describe('Monitoring ispita', () => {
     const termini = page.querySelector<HTMLSelectElement>('#termin')!;
     expect(Array.from(termini.options, (option) => option.value)).toEqual(['', '5']);
     setField('termin', '5');
-    http.expectOne('/api/monitoring/termin/5').flush({
+    const student = { id: 1, ime: 'Ana', prezime: 'Antić', smer: 'RI', brIndeksa: '12/2024' };
+    const napredak = {
       terminId: 5,
       ukupnoPrijavljenih: 1,
       preuzeli: 1,
+      pregledani: 0,
+    };
+    http.expectOne('/api/monitoring/termin/5').flush({
+      ...napredak,
       predali: 0,
       josRade: 1,
-      pregledani: 0,
-      studenti: [
-        {
-          student: { id: 1, ime: 'Ana', prezime: 'Antić', smer: 'RI', brIndeksa: '12/2024' },
-          status: 'PREUZET',
-        },
-      ],
+      studenti: [{ student, status: 'PREUZET' }],
     });
     await harness.fixture.whenStable();
     expect(page.textContent).toContain('Ana Antić');
     expect(page.textContent).toContain('RI 12/2024');
+
+    const row = page.querySelector('tbody tr');
+    expect(row?.textContent).toContain('Još radi');
+    vi.advanceTimersByTime(5_000);
+    TestBed.tick();
+    const automatskoOsvezavanje = http.expectOne('/api/monitoring/termin/5');
+    expect(page.querySelector('tbody tr')).toBe(row);
+
+    vi.advanceTimersByTime(5_000);
+    TestBed.tick();
+    http.expectNone('/api/monitoring/termin/5');
+    automatskoOsvezavanje.flush({
+      ...napredak,
+      predali: 1,
+      josRade: 0,
+      studenti: [{ student, status: 'PREDAT' }],
+    });
+    await harness.fixture.whenStable();
+    expect(termini.value).toBe('5');
+    expect(page.querySelector('tbody tr')).toBe(row);
+    expect(row?.textContent).toContain('Predat');
+    expect(page.textContent).toMatch(/Predali\s*1/);
 
     const refreshButton = Array.from(page.querySelectorAll('button')).find((button) =>
       button.textContent.includes('Osveži podatke'),

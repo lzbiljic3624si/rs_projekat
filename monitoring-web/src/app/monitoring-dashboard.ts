@@ -113,13 +113,16 @@ export class MonitoringDashboard {
     PREDAT: 'Predat',
     OCENJEN: 'Ocenjen',
   };
+  protected readonly osvezavanjeSekundi = 5;
 
   constructor() {
     afterNextRender(() => this.naslov().nativeElement.focus());
     effect((cleanup) => {
       if (!this.terminId()) return;
 
-      const interval = setInterval(() => this.monitoring.reload(), 15_000);
+      const interval = setInterval(() => {
+        if (!this.monitoring.isLoading()) this.monitoring.reload();
+      }, this.osvezavanjeSekundi * 1_000);
       cleanup(() => clearInterval(interval));
     });
   }
