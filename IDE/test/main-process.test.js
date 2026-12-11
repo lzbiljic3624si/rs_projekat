@@ -25,6 +25,11 @@ const { pathToFileURL } = require('node:url');
 const ROOT = path.join(__dirname, '..');
 const EXAMPLES = path.join(ROOT, 'examples');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'rcode-profile-test-'));
+const legacyProfile = path.join(appData, 'VimKod');
+fs.mkdirSync(legacyProfile);
+test.after(() => fs.rmSync(appData, { recursive: true }));
+const appPaths = { appData, userData: path.join(appData, 'RCode') };
 
 // ---------------------------------------------------------------------------
 // Lažni Electron
@@ -92,6 +97,8 @@ const fakeElectron = {
     on: () => {},
     getAppPath: () => ROOT,
     getVersion: () => '1.0.0',
+    getPath: (name) => appPaths[name],
+    setPath: (name, directory) => { appPaths[name] = directory; },
     quit: () => {},
     exit: () => {},
   },
@@ -158,9 +165,14 @@ function loadPreload({ senderUrl } = {}) {
 require('../src/main/main.js');
 readyResolve();
 
+test('RCode koristi postojeći profil sa lokalnim radovima', () => {
+  assert.equal(fakeElectron.app.getPath('userData'), legacyProfile);
+});
+
 test('prozor se pravi sa bezbednim podešavanjima', async () => {
   await new Promise((r) => setImmediate(r));
   assert.equal(windows.length, 1);
+  assert.equal(windows[0].options.title, 'RCode');
   const { webPreferences } = windows[0].options;
   assert.equal(webPreferences.contextIsolation, true);
   assert.equal(webPreferences.nodeIntegration, false);

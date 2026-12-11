@@ -7,7 +7,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   const MODE_LABELS = { normal: 'NORMAL', insert: 'INSERT', visual: 'VISUAL', replace: 'REPLACE', off: 'VIM: ISKLJUČEN' };
   const MODE_HINTS = {

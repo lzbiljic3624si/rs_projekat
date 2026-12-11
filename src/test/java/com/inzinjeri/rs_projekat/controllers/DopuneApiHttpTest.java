@@ -433,7 +433,7 @@ class DopuneApiHttpTest {
 
     @Test
     void radnaKopijaSePreuzimaIPonavljaBezGazenjaNovijeRevizije() throws Exception {
-        vreme("10:15:00");
+        vreme("10:15:00"); githubPodaci();
         var putanja = "/api/rad/8/radna-kopija";
         var revizijaHeader = RadnaKopijaService.REVIZIJA_HEADER;
         var sacuvano = new java.util.concurrent.atomic.AtomicReference<RadnaKopija>();
@@ -459,6 +459,8 @@ class DopuneApiHttpTest {
                 .andExpect(status().isConflict());
         mvc.perform(get(putanja).with(profesor())).andExpect(status().isForbidden());
         assertEquals(StatusRada.PREUZET, rad.getStatus());
+        assertEquals("b".repeat(40), rad.getGithubCommit());
+        verify(github).publishSnapshot(eq("prof/rok"), eq("RS/G1/student"), anyList(), isNull());
     }
 
     @ParameterizedTest
@@ -509,14 +511,14 @@ class DopuneApiHttpTest {
                         .param("email","tudji@raf.rs").param("folder","tudji").with(student()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PREDAT"))
                 .andExpect(jsonPath("$.githubCommit").value("b".repeat(40)));
-        verify(github).publish(eq("prof/rok"),eq("RS/G1/student"),anyList(),isNull());
+        verify(github).publishSnapshot(eq("prof/rok"),eq("RS/G1/student"),anyList(),isNull());
         assertTrue(rad.getRepoPutanjaResenja().contains("/RS/G1/student"));
     }
 
     @Test
     void githubNeuspehVracaJasnuGreskuBezLaznePredaje() throws Exception {
         vreme("10:30:00"); githubPodaci();
-        when(github.publish(anyString(),anyString(),anyList(),any())).thenThrow(new com.inzinjeri.rs_projekat.exceptions.GitHubException(503,"GitHub token nema pristup"));
+        when(github.publishSnapshot(anyString(),anyString(),anyList(),any())).thenThrow(new com.inzinjeri.rs_projekat.exceptions.GitHubException(503,"GitHub token nema pristup"));
         mvc.perform(multipart("/api/rad/8/predaj").file(fajlZaSlanje()).param("paths","A.java").with(student()))
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.detail").value("GitHub token nema pristup"));
         assertEquals(StatusRada.PREUZET,rad.getStatus()); assertNull(rad.getVremePredaje());
@@ -574,6 +576,7 @@ class DopuneApiHttpTest {
         zadatak.setGithubRepo("prof/rok"); zadatak.setGithubFolder("RS/G1/zadatak"); zadatak.setGithubCommit("a".repeat(40));
         rad.setGithubRepo("prof/rok"); rad.setGithubFolder("RS/G1/student"); rad.setIzvorniCommit("a".repeat(40));
         when(github.publish(anyString(),anyString(),anyList(),any())).thenReturn("b".repeat(40));
+        when(github.publishSnapshot(anyString(),anyString(),anyList(),any())).thenReturn("b".repeat(40));
         when(rokovi.repoZaGrupuZaIzmenu(3L)).thenReturn(Optional.of("https://github.com/prof/rok"));
     }
 

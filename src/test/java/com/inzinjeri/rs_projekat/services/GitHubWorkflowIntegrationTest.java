@@ -76,11 +76,9 @@ class GitHubWorkflowIntegrationTest {
         em.flush(); em.clear();
         assertEquals(SOURCE.commit(), zadatakRepository.findById(zadatakId).orElseThrow().getGithubCommit());
 
-        RadService.PocetakRada pocetak = radovi.zapocni(zadatakId, student);
-        Long radId = pocetak.rad().getId();
+        Long radId = radovi.preuzmi(zadatakId, student);
         assertNotNull(radId);
-        assertEquals(SOURCE.commit(), pocetak.izvorniCommit());
-        assertEquals("pera", pocetak.nazivFoldera());
+        assertEquals(SOURCE.commit(), radRepository.findById(radId).orElseThrow().getIzvorniCommit());
         read(SOURCE);
         assertArrayEquals(bytes(SOURCE.text()), zadaci.fajl(zadatakId, "A.txt", student).content());
 

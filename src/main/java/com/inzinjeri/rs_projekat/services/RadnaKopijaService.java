@@ -17,15 +17,19 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayOutputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 @Service
@@ -53,8 +57,9 @@ public class RadnaKopijaService {
         if (zadatak == null || rad.getIzvorniCommit() == null || zadatak.getGithubFolder() == null) {
             throw new ConflictException("Rad nema potvrđenu verziju zadatka");
         }
-        return new Projekat(POCETNA_REVIZIJA,
-                github.archive(rad.getGithubRepo(), rad.getIzvorniCommit(), zadatak.getGithubFolder()));
+        return new Projekat(POCETNA_REVIZIJA, rad.getGithubCommit() != null
+                ? github.archive(rad.getGithubRepo(), rad.getGithubCommit(), rad.getGithubFolder())
+                : github.archive(zadatak.getGithubRepo(), rad.getIzvorniCommit(), zadatak.getGithubFolder()));
     }
 
     @Transactional
@@ -62,19 +67,26 @@ public class RadnaKopijaService {
                           Authentication auth) {
         Rad rad = radovi.findByIdZaIzmenu(id).orElseThrow(() -> new ResourceNotFoundException("Rad ne postoji"));
         proveriStudenta(rad, auth);
-        VremeTermina.proveriPredaju(rad.getZadatak().getGrupa().getTermin(), LocalDateTime.now(clock));
+        VremeTermina.proveriUToku(rad.getZadatak().getGrupa().getTermin(), LocalDateTime.now(clock));
         RadnaKopija kopija = kopije.findById(id).orElse(null);
-        byte[] arhiva = zip(GitHubFiles.upload(files, paths));
-        if (kopija != null && Arrays.equals(arhiva, kopija.getArhiva())) {
+        var upload = GitHubFiles.upload(files, paths);
+        byte[] arhiva = zip(upload);
+        boolean ista = kopija != null && Arrays.equals(arhiva, kopija.getArhiva());
+        if (ista && rad.getGithubCommit() != null) {
             return kopija.getRevizija();
         }
         proveriReviziju(kopija, ocekivana);
-        String revizija = UUID.randomUUID().toString();
-        if (kopija == null) {
-            kopije.save(new RadnaKopija(rad, revizija, arhiva));
-        } else {
-            kopija.azuriraj(revizija, arhiva);
+        String revizija = ista ? kopija.getRevizija() : UUID.randomUUID().toString();
+        if (!ista) {
+            if (kopija == null) {
+                kopije.save(new RadnaKopija(rad, revizija, arhiva));
+            } else {
+                kopija.azuriraj(revizija, arhiva);
+            }
+            // Odbij upis koji baza ne može da sačuva pre promene grane na GitHub-u.
+            kopije.flush();
         }
+        rad.setGithubCommit(github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), upload, rad.getGithubCommit()));
         return revizija;
     }
 
@@ -86,6 +98,21 @@ public class RadnaKopijaService {
 
     void obrisi(Long id) {
         kopije.deleteById(id);
+    }
+
+    Optional<List<GitHubService.UploadFile>> sacuvaniFajlovi(Long id) {
+        return kopije.findById(id).map(kopija -> {
+            List<GitHubService.UploadFile> files = new ArrayList<>();
+            // Arhive u bazi nastaju isključivo kroz validirani upload ovog servisa.
+            try (var zip = new ZipInputStream(new ByteArrayInputStream(kopija.getArhiva()))) {
+                for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
+                    files.add(new GitHubService.UploadFile(entry.getName(), zip.readAllBytes()));
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return files;
+        });
     }
 
     private static void proveriStudenta(Rad rad, Authentication auth) {

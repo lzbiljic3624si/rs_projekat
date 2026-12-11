@@ -2,10 +2,13 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { homedir, userInfo } = require('node:os');
+const { execFile } = require('node:child_process');
+const { userInfo } = require('node:os');
 const { createHash, randomUUID } = require('node:crypto');
+const { promisify } = require('node:util');
 const { unzipSync } = require('fflate');
 
+const runFile = promisify(execFile);
 const REVISION = 'X-Radna-Revizija';
 const FILE_LIMIT = 2 * 1024 * 1024;
 const TOTAL_LIMIT = 10 * 1024 * 1024;
@@ -27,16 +30,22 @@ function projectPath(value) {
   return value;
 }
 
-function initialIdentity() {
+async function initialIdentity() {
+  const configured = process.env.VIMKOD_EMAIL || process.env.USERPRINCIPALNAME || process.env.EMAIL;
+  if (configured) return { email: configured };
+
   const username = userInfo().username;
-  const email = process.env.VIMKOD_EMAIL || process.env.EMAIL || process.env.USERPRINCIPALNAME ||
-    (username.includes('@') ? username : process.env.VIMKOD_EMAIL_DOMAIN && username + '@' + process.env.VIMKOD_EMAIL_DOMAIN);
-  return {
-    email: email || '',
-    ime: process.env.VIMKOD_IME || process.env.GIVENNAME || '',
-    prezime: process.env.VIMKOD_PREZIME || process.env.SURNAME || '',
-    brIndeksa: process.env.VIMKOD_INDEKS || process.env.STUDENT_INDEX || '',
-  };
+  if (username.includes('@')) return { email: username };
+
+  if (process.platform === 'win32' && process.env.SystemRoot) {
+    const whoami = path.join(process.env.SystemRoot, 'System32', 'whoami.exe');
+    const result = await runFile(whoami, ['/upn'], { windowsHide: true, timeout: 2000 }).catch(() => null);
+    const upn = result?.stdout.trim();
+    if (upn && /^[^\s@]+@[^\s@]+$/.test(upn)) return { email: upn };
+  }
+
+  const domain = process.env.VIMKOD_EMAIL_DOMAIN;
+  return { email: domain ? `${username}@${domain}` : '' };
 }
 
 async function exists(filePath) {
@@ -86,7 +95,7 @@ async function projectFiles(root) {
   return files;
 }
 
-async function unpack(bytes, destination) {
+function archiveFiles(bytes) {
   let total = 0;
   const names = new Set();
   const entries = unzipSync(new Uint8Array(bytes), {
@@ -103,7 +112,11 @@ async function unpack(bytes, destination) {
     },
   });
   if (!names.size) throw new Error('Arhiva projekta je prazna.');
-  for (const [name, content] of Object.entries(entries)) {
+  return Object.entries(entries).map(([name, content]) => ({ name, content }));
+}
+
+async function unpack(bytes, destination) {
+  for (const { name, content } of archiveFiles(bytes)) {
     const file = path.join(destination, projectPath(name));
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, content, { flag: 'wx' });
@@ -120,7 +133,7 @@ function addFiles(form, files) {
 
 function fingerprint(files) {
   const hash = createHash('sha256');
-  for (const file of files) {
+  for (const file of [...files].sort((a, b) => a.name < b.name ? -1 : Number(a.name > b.name))) {
     hash.update(JSON.stringify([file.name, file.content.length]));
     hash.update(file.content);
   }
@@ -198,11 +211,54 @@ class ExamPlatform {
     if (this.session?.uloga !== role) throw new Error('Za ovu akciju je potrebna odgovarajuća prijava.');
   }
 
+  contains(directory, target) {
+    const relative = path.relative(directory, target);
+    return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
+  }
+
+  assertCanRun(target) {
+    if (this.contains(path.join(this.dataPath(), 'ispiti'), target) && (!this.active || !this.contains(this.active.directory, target)
+        || this.active.finalizing || performance.now() >= this.active.deadline)) {
+      throw new Error('Pokretanje ispitnog rada je dozvoljeno samo dok je ispit u toku.');
+    }
+    if (this.session?.uloga !== 'PROFESOR' && this.contains(path.join(this.dataPath(), 'pregledi'), target)) {
+      throw new Error('Predati rad je dostupan za pregled.');
+    }
+    return target;
+  }
+
+  assertCanWrite(target) {
+    if ((this.contains(path.join(this.dataPath(), 'ispiti'), target) && (!this.active || this.active.finalizing
+        || !this.contains(this.active.directory, target))) || this.contains(path.join(this.dataPath(), 'pregledi'), target)) {
+      throw new Error('Ova kopija ispitnog rada je dostupna samo za čitanje.');
+    }
+    return target;
+  }
+
+  async newSource() {
+    if (!this.active) throw new Error('Prvo započnite ispit.');
+    const directory = this.assertCanRun(this.active.directory);
+    for (let number = 1; ; number++) {
+      const name = 'NoviProgram' + (number === 1 ? '' : number);
+      const target = path.join(directory, name + '.java');
+      try {
+        await fs.writeFile(this.assertCanWrite(target), `class ${name} {\n}\n`, { flag: 'wx' });
+        return target;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+      }
+    }
+  }
+
   async prepare(zadatakId, serverCopy) {
     this.verifyRole('STUDENT');
     if (this.pending) throw new Error('Sačekajte završetak slanja.');
     const attempt = await this.request('POST', '/rad/' + id(zadatakId) + '/zapocni');
-    const responseTime = Date.now();
+    const remaining = Date.parse(attempt.krajTermina) - Date.parse(attempt.vremeServera);
+    const grace = Date.parse(attempt.krajPredaje) - Date.parse(attempt.vremeServera);
+    if (!Number.isFinite(remaining) || !Number.isFinite(grace)) throw new Error('Server nije vratio ispravan kraj termina.');
+    const responseTime = performance.now();
+    const deadline = responseTime + remaining;
     const account = createHash('sha256').update(this.base + '\n' + attempt.rad.student.id).digest('hex');
     const folder = path.join(this.dataPath(), 'ispiti', account, String(id(attempt.rad.id)));
     const selected = path.join(folder, 'aktivna');
@@ -228,15 +284,17 @@ class ExamPlatform {
     const directory = path.join(version, 'projekat');
     const statePath = path.join(version, 'revizija');
     this.workspace.allowDirectory(directory);
-    this.active = { directory, statePath, revision, radId: attempt.rad.id, hash: null };
-    return { ...attempt, directory, responseTime };
+    this.active = { directory, statePath, revision, radId: attempt.rad.id, hash: null, deadline };
+    const elapsed = performance.now() - responseTime;
+    return { ...attempt, directory, preostaloTermina: remaining - elapsed, preostaloPredaje: grace - elapsed };
   }
 
-  async sync(final) {
+  async sync(final, poIsteku = false) {
     this.verifyRole('STUDENT');
     if (this.pending || !this.active) throw new Error('Prvo otvorite rad i sačekajte prethodno slanje.');
     this.pending = true;
     const work = this.active;
+    work.finalizing = final;
     try {
       const files = await projectFiles(work.directory);
       const hash = fingerprint(files);
@@ -244,17 +302,22 @@ class ExamPlatform {
       const route = '/rad/' + work.radId + (final ? '/predaj' : '/radna-kopija');
       let response;
       try {
+        const body = addFiles(new FormData(), files);
+        if (final && poIsteku) body.append('poIsteku', 'true');
         response = await this.api(route, {
           method: final ? 'POST' : 'PUT',
-          body: addFiles(new FormData(), files),
+          body,
           revision: work.revision,
         });
       } catch (error) {
         if (!final) throw error;
         const current = await this.request('GET', '/rad/' + work.radId).catch(() => null);
         if (!current || !['PREDAT', 'OCENJEN'].includes(current.status)) throw error;
+        const matches = await this.api('/rad/' + work.radId + '/download')
+          .then(async (archive) => fingerprint(archiveFiles(await archive.arrayBuffer())) === hash)
+          .catch(() => null);
         this.active = null;
-        return { rad: current };
+        return { rad: current, matches };
       }
       if (final) {
         const rad = await response.json();
@@ -268,6 +331,7 @@ class ExamPlatform {
       work.hash = hash;
       return { unchanged: false };
     } finally {
+      work.finalizing = false;
       this.pending = false;
     }
   }
@@ -325,8 +389,4 @@ function id(value) {
   return value;
 }
 
-function userData(app) {
-  return typeof app.getPath === 'function' ? app.getPath('userData') : path.join(homedir(), 'VimKod');
-}
-
-module.exports = { ExamPlatform, initialIdentity, projectPath, projectFiles, unpack, userData };
+module.exports = { ExamPlatform, initialIdentity, projectPath, projectFiles, unpack };

@@ -13,7 +13,7 @@
  *  možemo menjati nezavisno — JS linter na svaki pritisak tastera, javac
  *  samo kad se fajl sačuva.
  *
- *    izvor 1: 'vimkod-lint'  JS linter u rendereru   — trenutno, dok kucate
+ *    izvor 1: 'rcode-lint'  JS linter u rendereru   — trenutno, dok kucate
  *    izvor 2: 'javac'        pravi kompajler (main)  — na :w / Ctrl+S
  *
  *  javac markeri važe za SAČUVANU verziju fajla. Čim korisnik promeni tekst,
@@ -21,7 +21,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   VK.LintManager = class LintManager extends VK.Emitter {
     constructor({ monaco, documents, api, config }) {
@@ -30,7 +30,7 @@
       this.documents = documents;
       this.api = api;
       this.config = config;
-      this.JS_OWNER = 'vimkod-lint';
+      this.JS_OWNER = 'rcode-lint';
       this.JAVAC_OWNER = 'javac';
       this._requestCounter = 0;
 

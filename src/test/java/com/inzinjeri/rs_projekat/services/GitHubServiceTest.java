@@ -93,6 +93,19 @@ class GitHubServiceTest {
     }
 
     @Test
+    void unchangedExamSnapshotKeepsExistingCommitWithoutGitHubWrites() {
+        repo(true);
+        folderAt(HEAD, ROOT, FOLDER);
+        head(HEAD);
+        folderAt(HEAD, ROOT, FOLDER);
+        recursive(FOLDER, false, entry("A.txt", "blob", "100644", "ce013625030ba8dba906f756967f9e9ca394464a", 6));
+
+        assertEquals(HEAD, service.publishSnapshot("owner/repo", "Subject/Group/student",
+                List.of(new GitHubService.UploadFile("A.txt", "hello\n".getBytes(StandardCharsets.UTF_8))), HEAD));
+        assertTrue(calls.stream().allMatch(call -> "GET".equals(call.method())));
+    }
+
+    @Test
     void upstreamErrorDoesNotExposeTokenOrResponse() {
         expect("GET", "", 403, "{\"message\":\"test-secret upstream-internal\"}");
         GitHubException error = assertThrows(GitHubException.class, () -> service.head("owner/repo"));

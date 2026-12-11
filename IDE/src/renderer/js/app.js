@@ -16,7 +16,7 @@
  */
 (function () {
   'use strict';
-  const VK = window.VimKod;
+  const VK = window.RCode;
   const config = VK.config;
 
   main().catch((err) => showFatal(err));
@@ -70,7 +70,7 @@
     const statusbar = new VK.StatusBarView({ editor, documents, vim, lint, panel, run, presenter, commands: VK.commands });
 
     // Sve je dostupno i iz DevTools konzole (F12), za eksperimente na času:
-    //   VimKod.app.editor.getValue()   VimKod.app.monaco.editor.getModelMarkers({})
+    //   RCode.app.editor.getValue()   RCode.app.monaco.editor.getModelMarkers({})
     const app = { api, info, monaco, MonacoVim, editor, documents, lint, vim, panel, run, layout, presenter, tabs, explorer, statusbar };
     app.terminal = new VK.TerminalView({ api, panel, explorer });
     VK.app = app;
@@ -100,7 +100,7 @@
     const updateChrome = () => {
       const doc = documents.active;
       VK.$('welcome').hidden = !!doc;
-      document.title = doc ? `${doc.name}${documents.isDirty(doc) ? ' ●' : ''} — VimKod` : 'VimKod';
+      document.title = doc ? `${doc.name}${documents.isDirty(doc) ? ' ●' : ''} — RCode` : 'RCode';
       api.setDirty(documents.anyDirty()); // main proces pita pre zatvaranja prozora
     };
     for (const event of ['activated', 'dirty-changed', 'closed', 'renamed']) documents.on(event, updateChrome);
@@ -119,6 +119,11 @@
     applyVim();
     api.setVimState(vim.enabled); // čekboks "Vim mod" u meniju prati stvarno stanje
 
+    if (info.demoStudent) {
+      app.exam.toggle(true);
+      await app.exam.run(() => app.exam.signIn(info.demoStudent.email, info.demoStudent.password));
+    }
+
     if (info.isSmoke) {
       const report = await VK.smoke.run(app, info);
       api.reportSmoke(report);
@@ -134,7 +139,13 @@
     let relativeNumbers = false;
 
     // --- Fajl ---------------------------------------------------------------------------
-    reg('file.new', 'Novi Java fajl', () => documents.newUntitled());
+    reg('file.new', 'Novi Java fajl', async () => {
+      if (!app.exam.work) return documents.newUntitled();
+      if (app.exam.isReadOnly(app.exam.work.directory)) return VK.toast('Ispit je završen.', 'warning');
+      await documents.open(await api.examNewSource());
+      await explorer.refresh();
+      app.exam.autosave();
+    });
     reg('file.open', 'Otvori fajl…', async () => {
       const result = await api.openFileDialog();
       if (result) documents.openWithContent(result.path, result.content);
@@ -201,17 +212,17 @@
     // --- Izmeni -------------------------------------------------------------------------
     reg('edit.find', 'Pronađi', () => {
       editor.focus();
-      editor.trigger('vimkod', 'actions.find', null);
+      editor.trigger('rcode', 'actions.find', null);
     });
     reg('edit.replace', 'Zameni', () => {
       editor.focus();
-      editor.trigger('vimkod', 'editor.action.startFindReplaceAction', null);
+      editor.trigger('rcode', 'editor.action.startFindReplaceAction', null);
     });
 
     // --- Prikaz -------------------------------------------------------------------------
     reg('view.commandPalette', 'Paleta komandi', () => {
       editor.focus();
-      editor.trigger('vimkod', 'editor.action.quickCommand', null);
+      editor.trigger('rcode', 'editor.action.quickCommand', null);
     }, { palette: false });
     reg('view.exam', 'Ispitni panel', () => app.exam.toggle());
     reg('view.toggleSidebar', 'Prikaži/sakrij Explorer', () => layout.toggleSidebar());
@@ -264,8 +275,8 @@
     for (const command of VK.commands.list()) {
       if (command.palette === false) continue;
       editor.addAction({
-        id: `vimkod.${command.id}`,
-        label: `VimKod: ${command.title}`,
+        id: `rcode.${command.id}`,
+        label: `RCode: ${command.title}`,
         contextMenuGroupId: contextMenu[command.id] ? 'navigation' : undefined,
         contextMenuOrder: contextMenu[command.id],
         run: () => VK.commands.execute(command.id),
@@ -293,12 +304,12 @@
 
   /** Prikaz greške pri pokretanju umesto praznog prozora. */
   function showFatal(err) {
-    console.error('[VimKod] pokretanje nije uspelo:', err);
+    console.error('[RCode] pokretanje nije uspelo:', err);
     const loading = VK.$('loading');
     loading.hidden = false;
     loading.classList.add('error');
     VK.$('loading-text').replaceChildren(
-      VK.el('b', { text: 'VimKod nije mogao da se pokrene.' }),
+      VK.el('b', { text: 'RCode nije mogao da se pokrene.' }),
       VK.el('pre', { text: VK.errorMessage(err) }),
     );
     const api = window.electronAPI;
@@ -314,12 +325,12 @@
   F5 / Shift+F5           pokreni / zaustavi Java program
   Ctrl+S                  sačuvaj (+ provera kompajlerom javac)
   Ctrl+Shift+B            provera kompajlerom (bez pokretanja)
-  F1, Ctrl+Shift+P        paleta komandi (sve VimKod komande počinju sa "VimKod:")
+  F1, Ctrl+Shift+P        paleta komandi (sve RCode komande počinju sa "RCode:")
   Ctrl+Shift+E            Explorer        Ctrl+J  donji panel
   Ctrl+Shift+M / U        Problemi / Izlaz
   F8 / Shift+F8           sledeći / prethodni problem u fajlu (Monaco)
   F9                      prezentacijski mod (veliki font + prikaz tastera)
-  F12                     DevTools (konzola: VimKod.app.editor ...)
+  F12                     DevTools (konzola: RCode.app.editor ...)
 
 === Vim (kad je uključen) ===
   i  a  o                 unos pre kursora / posle / u novom redu   Esc  nazad u NORMAL

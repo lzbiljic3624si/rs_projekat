@@ -6,7 +6,7 @@ import java.util.List;
  * Primer sa PAKETOM i više fajlova.
  *
  * Fajl je u folderu rs/vezbe/geometrija, što odgovara paketu
- * rs.vezbe.geometrija. VimKod zato:
+ * rs.vezbe.geometrija. RCode zato:
  *   - kompajlira sa  javac -sourcepath <folder paketi> ...   (nađe i Krug.java)
  *   - pokreće sa     java -cp <izlaz> rs.vezbe.geometrija.Main   (puno ime klase)
  */

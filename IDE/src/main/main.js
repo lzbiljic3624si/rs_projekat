@@ -21,8 +21,10 @@
  */
 'use strict';
 
+const { existsSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
 const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron');
+const { ExamPlatform } = require('./exam-platform');
 const { Workspace } = require('./workspace');
 const { JavaToolchain } = require('./java-toolchain');
 const { TerminalSession } = require('./terminal');
@@ -32,17 +34,26 @@ const { attachSmokeTest } = require('./smoke-test');
 
 const IS_SMOKE = process.argv.includes('--smoke');
 const IS_DEV = process.argv.includes('--dev');
+const demo = process.argv.includes('--demo-student') ? require('../../demo/student') : null;
 
 const RENDERER_HTML = path.join(__dirname, '..', 'renderer', 'index.html');
 const PRELOAD_SCRIPT = path.join(__dirname, '..', 'preload', 'preload.js');
 // app.getAppPath() = folder sa package.json (koren projekta)
 const EXAMPLES_DIR = path.join(app.getAppPath(), 'examples');
 
+// Nastavi da koristiš postojeći profil sa lokalnim ispitnim radovima.
+const legacyProfile = path.join(app.getPath('appData'), 'VimKod');
+if (demo) {
+  const demoProfile = path.join(app.getPath('appData'), 'RCode-demo');
+  mkdirSync(demoProfile, { recursive: true });
+  app.setPath('userData', demoProfile);
+  process.env.VIMKOD_EMAIL = demo.credentials.email;
+} else if (existsSync(legacyProfile)) app.setPath('userData', legacyProfile);
+
 const workspace = new Workspace();
 const toolchain = new JavaToolchain();
 const terminal = new TerminalSession();
-const { ExamPlatform, userData } = require('./exam-platform');
-const exam = new ExamPlatform({ workspace, dataPath: () => userData(app) });
+const exam = new ExamPlatform({ workspace, dataPath: () => app.getPath('userData') });
 
 /** @type {BrowserWindow|null} */
 let mainWindow = null;
@@ -58,7 +69,7 @@ function createWindow() {
     height: 860,
     minWidth: 900,
     minHeight: 560,
-    title: 'VimKod',
+    title: 'RCode',
     backgroundColor: '#1d2021', // ista boja kao UI — nema "belog bljeska" pri pokretanju
     show: false, // prikazujemo tek kad je stranica spremna (ready-to-show)
     autoHideMenuBar: false,
@@ -146,6 +157,7 @@ registerIpcHandlers({
     platform: process.platform,
     isSmoke: IS_SMOKE,
     isDev: IS_DEV,
+    demoStudent: demo?.credentials,
     appVersion: app.getVersion(),
     versions: {
       electron: process.versions.electron,
@@ -166,7 +178,8 @@ registerIpcHandlers({
 });
 
 // Electron je spreman tek posle 'ready' događaja — tek tada smemo da pravimo prozore.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  if (demo) process.env.VIMKOD_API_URL = await demo.start();
   installMenu();
   createWindow();
 
@@ -174,6 +187,9 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+}).catch((error) => {
+  console.error(error);
+  app.exit(1);
 });
 
 // Kad se zatvore svi prozori: zaustavi Java program koji eventualno radi i izađi

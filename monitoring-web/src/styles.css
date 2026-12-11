@@ -27,7 +27,9 @@ h2 {
 
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
   outline: 3px solid var(--accent) !important;
   outline-offset: 3px;
 }

@@ -20,7 +20,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   VK.VimController = class VimController extends VK.Emitter {
     constructor({ editor, MonacoVim, cmdlineNode, commands }) {
@@ -72,7 +72,7 @@
     _defineExCommands() {
       const Vim = this.Vim;
       if (!Vim || typeof Vim.defineEx !== 'function') {
-        console.warn('[VimKod] monaco-vim nema VimMode.Vim.defineEx — :w, :q... neće raditi.');
+        console.warn('[RCode] monaco-vim nema VimMode.Vim.defineEx — :w, :q... neće raditi.');
         return false;
       }
       const run = (id, arg) => this.commands.execute(id, arg);

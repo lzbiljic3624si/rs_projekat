@@ -208,6 +208,12 @@ public class RadService {
 
     @Transactional
     public Rad predaj(Long radId, List<MultipartFile> files, List<String> paths, String revizija, Authentication auth){
+        return predaj(radId, files, paths, revizija, false, auth);
+    }
+
+    @Transactional
+    public Rad predaj(Long radId, List<MultipartFile> files, List<String> paths, String revizija, boolean poIsteku,
+                      Authentication auth) {
         Rad rad = radZaIzmenu(radId);
         if(rad.getStudent() == null
                 || !auth.getName().equals(rad.getStudent().getEmail())){
@@ -218,20 +224,47 @@ public class RadService {
         }
 
         LocalDateTime sada = LocalDateTime.now(clock);
-        VremeTermina.proveriPredaju(rad.getZadatak() == null || rad.getZadatak().getGrupa() == null
-                ? null : rad.getZadatak().getGrupa().getTermin(), sada);
+        var termin = rad.getZadatak() == null || rad.getZadatak().getGrupa() == null
+                ? null : rad.getZadatak().getGrupa().getTermin();
+        VremeTermina.proveriPredaju(termin, sada);
+        if (poIsteku && sada.isBefore(termin.getDatum().atTime(termin.getVremeKraj()))) {
+            throw new ConflictException("Automatska predaja je dostupna tek po isteku ispita");
+        }
 
         radneKopije.proveriRevizijuPredaje(radId, revizija);
         var upload = GitHubFiles.upload(files, paths);
         if (rad.getGithubRepo() == null || rad.getGithubFolder() == null || rad.getIzvorniCommit() == null) {
             throw new ConflictException("Rad nema GitHub izvor; profesor prvo treba da objavi fajlove zadatka");
         }
-        String commit = github.publish(rad.getGithubRepo(), rad.getGithubFolder(), upload, null);
+        premestiZasebanRad(rad);
+        String commit = github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), upload, rad.getGithubCommit());
+        return zakljuciPredaju(rad, commit, sada);
+    }
+
+    @Transactional
+    public void predajIstekli(Long radId) {
+        Rad rad = radRepository.findByIdZaIzmenu(radId).orElse(null);
+        if (rad == null || rad.getStatus() != StatusRada.PREUZET) return;
+        var termin = rad.getZadatak().getGrupa().getTermin();
+        LocalDateTime kraj = termin.getDatum().atTime(termin.getVremeKraj());
+        if (!LocalDateTime.now(clock).isAfter(kraj.plusMinutes(5))) return;
+        premestiZasebanRad(rad);
+        String commit = rad.getGithubCommit();
+        if (commit == null) {
+            var zadatak = rad.getZadatak();
+            var upload = radneKopije.sacuvaniFajlovi(radId).orElseGet(() ->
+                    github.fajlovi(zadatak.getGithubRepo(), rad.getIzvorniCommit(), zadatak.getGithubFolder()));
+            commit = github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), upload, null);
+        }
+        zakljuciPredaju(rad, commit, kraj);
+    }
+
+    private Rad zakljuciPredaju(Rad rad, String commit, LocalDateTime sada) {
         rad.setGithubCommit(commit);
         rad.setRepoPutanjaResenja(GitHubFiles.folderUrl(rad.getGithubRepo(), commit, rad.getGithubFolder()));
         rad.setVremePredaje(sada);
         rad.setStatus(StatusRada.PREDAT);
-        radneKopije.obrisi(radId);
+        radneKopije.obrisi(rad.getId());
 
         return radRepository.save(rad);
     }
@@ -282,6 +315,7 @@ public class RadService {
             if (postojeci.getIzvorniCommit() == null || postojeci.getGithubFolder() == null) {
                 throw new ConflictException("Postojeci rad nema potvrdjen GitHub izvor");
             }
+            premestiZasebanRad(postojeci);
             return postojeci;
         }
         if(postojeci != null || radRepository.existsByStudent_IdAndZadatak_Id(student.getId(),zadatakId)){
@@ -299,10 +333,28 @@ public class RadService {
         rad.setStudent(student);
         rad.setZadatak(zadatak);
         pripremiGitHubRad(rad, student, zadatak);
+        if (oporavak) {
+            var fajlovi = github.fajlovi(zadatak.getGithubRepo(), zadatak.getGithubCommit(), zadatak.getGithubFolder());
+            rad.setGithubCommit(github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), fajlovi, null));
+        }
         rad.setVremePreuzimanja(sada);
         rad.setStatus(StatusRada.PREUZET);
 
         return radRepository.save(rad);
+    }
+
+    private void premestiZasebanRad(Rad rad) {
+        Zadatak zadatak = rad.getZadatak();
+        if (zadatak == null || rad.getStudent() == null || rad.getGithubRepo() == null || zadatak.getGithubRepo() == null) return;
+        String oznaka = "rad-" + zadatak.getId() + "-" + rad.getStudent().getId();
+        if (!rad.getGithubRepo().endsWith("/rcode-" + oznaka) || !oznaka.equals(rad.getGithubFolder())) return;
+
+        String stariRepo = rad.getGithubRepo();
+        var fajlovi = github.fajlovi(stariRepo, github.head(stariRepo), rad.getGithubFolder());
+        String izvorniCommit = rad.getIzvorniCommit();
+        pripremiGitHubRad(rad, rad.getStudent(), zadatak);
+        rad.setIzvorniCommit(izvorniCommit);
+        rad.setGithubCommit(github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), fajlovi, null));
     }
 
     private void pripremiGitHubRad(Rad rad, Student student, Zadatak zadatak) {

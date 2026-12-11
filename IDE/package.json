@@ -1,14 +1,15 @@
 {
-  "name": "vimkod",
-  "productName": "VimKod",
+  "name": "rcode",
+  "productName": "RCode",
   "version": "1.0.0",
-  "description": "VimKod — Electron + Monaco editor sa Vim modom i lintovanjem Jave (primer za vežbe iz predmeta Razvoj softvera)",
+  "description": "RCode — Electron + Monaco editor sa Vim modom i lintovanjem Jave (primer za vežbe iz predmeta Razvoj softvera)",
   "main": "src/main/main.js",
   "private": true,
   "license": "MIT",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
+    "demo:student": "electron . --demo-student",
     "smoke": "electron . --smoke",
     "test": "node --test"
   },

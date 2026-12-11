@@ -8,7 +8,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   VK.config = Object.freeze({
     /** Da li je Vim mod uključen pri pokretanju (uvek može da se uključi/isključi). */

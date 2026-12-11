@@ -20,7 +20,7 @@
           #ucionica
           class="form-select"
           [value]="ucionicaId()"
-          [disabled]="!ucionice.hasValue()"
+          [disabled]="pripremaRadi() || !ucionice.hasValue()"
           (change)="ucionicaId.set(ucionica.value)"
         >
           <option value="">Izaberite učionicu</option>
@@ -38,7 +38,7 @@
           #predmet
           class="form-select"
           [value]="predmetId()"
-          [disabled]="!predmeti().length"
+          [disabled]="pripremaRadi() || !predmeti().length"
           (change)="predmetId.set(predmet.value)"
         >
           <option value="">Izaberite predmet</option>
@@ -54,7 +54,7 @@
           #rok
           class="form-select"
           [value]="rokId()"
-          [disabled]="!rokovi.hasValue()"
+          [disabled]="pripremaRadi() || !rokovi.hasValue()"
           (change)="rokId.set(rok.value)"
         >
           <option value="">Izaberite rok</option>
@@ -72,7 +72,7 @@
           #termin
           class="form-select"
           [value]="terminId()"
-          [disabled]="!terminiUcionice().length"
+          [disabled]="pripremaRadi() || !terminiUcionice().length"
           (change)="terminId.set(termin.value)"
         >
           <option value="">Izaberite termin</option>
@@ -117,6 +117,29 @@
   </section>
 
   @if (terminId()) {
+    <div class="mt-3">
+      <button
+        type="button"
+        class="btn btn-outline-secondary"
+        [attr.aria-expanded]="prikaziPripremu()"
+        [attr.aria-controls]="prikaziPripremu() ? 'priprema-ispita' : null"
+        [disabled]="pripremaRadi()"
+        (click)="prikaziPripremu.set(!prikaziPripremu())"
+      >
+        {{ prikaziPripremu() ? 'Zatvori pripremu ispita' : 'Priprema ispita' }}
+      </button>
+    </div>
+    @if (prikaziPripremu()) {
+      @for (id of [terminId()]; track id) {
+        <app-exam-preparation
+          [terminId]="id"
+          [rokId]="rokId()"
+          (slanjePromenjeno)="pripremaRadi.set($event)"
+          (spisakPromenjen)="monitoring.reload()"
+        />
+      }
+    }
+
     <section class="surface results" aria-labelledby="naslov-napretka">
       <div class="results-header">
         <div>

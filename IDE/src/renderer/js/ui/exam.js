@@ -1,8 +1,9 @@
 (function () {
   'use strict';
-  const VK = window.VimKod;
+  const VK = window.RCode;
   const { el, $, toast } = VK;
   const AUTOSAVE_MS = 60_000;
+  const GITHUB_SAVE_DELAY_MS = 10_000;
   const statusNames = { PREUZET: 'U radu', PREDAT: 'Predat', OCENJEN: 'Ocenjen' };
 
   function field(label, node) {
@@ -28,8 +29,8 @@
   const termName = (term) => [term.datum, term.vremePocetka?.slice(0, 5), term.ucionica?.naziv].filter(Boolean).join(' · ');
 
   VK.ExamView = class ExamView {
-    constructor({ api, documents, editor, explorer, layout, monaco }) {
-      Object.assign(this, { api, documents, editor, explorer, layout, monaco });
+    constructor({ api, documents, editor, explorer, layout, monaco, run: runner }) {
+      Object.assign(this, { api, documents, editor, explorer, layout, monaco, runner });
       this.host = $('exam-panel');
       this.body = $('exam-body');
       this.feedback = $('exam-feedback');
@@ -53,21 +54,21 @@
       };
       for (const event of ['activated', 'renamed']) documents.on(event, activate);
       const localSave = VK.debounce(() => {
-        this.flushProject().catch((error) => this.message(VK.errorMessage(error), true));
-      }, 850);
+        if (!this.finalRequested) this.flushProject().catch((error) => this.message(VK.errorMessage(error), true));
+      }, 350);
+      const saveToGithub = VK.debounce(() => this.autosave(), GITHUB_SAVE_DELAY_MS);
       const mark = VK.debounce(() => this.markLines(), 120);
       documents.on('changed', (doc) => {
-        if (relative(this.work?.directory, doc.path)) localSave();
+        if (relative(this.work?.directory, doc.path)) {
+          localSave();
+          saveToGithub();
+        }
         if (doc === documents.active) mark();
       });
       editor.onDidChangeCursorPosition(() => this.updateCommentTarget());
       $('exam-close').addEventListener('click', () => this.toggle(false));
       setInterval(() => this.tick(), 1000);
-      setInterval(() => {
-        if (this.work && !this.busy && this.remaining(this.work.krajPredaje) > 0) {
-          this.run(() => this.sync(false), { quiet: true });
-        }
-      }, AUTOSAVE_MS);
+      setInterval(() => this.autosave(), AUTOSAVE_MS);
       this.render();
     }
 
@@ -103,6 +104,12 @@
       }
     }
 
+    autosave() {
+      if (this.work && !this.finalRequested && this.remaining(this.work.krajTerminaMono) > 0) {
+        this.run(() => this.sync(false), { quiet: true });
+      }
+    }
+
     button(label, action, primary = false) {
       return el('button', {
         type: 'button', class: primary ? 'exam-button exam-primary' : 'exam-button',
@@ -116,15 +123,9 @@
       return el('form', { class: 'exam-stack', onsubmit: (event) => {
         event.preventDefault();
         this.run(async () => {
-          try {
-            this.account = await this.api.examLogin(email.value.trim(), password.value);
-          } finally {
-            password.value = '';
-          }
-          // Prikaz naloga ostaje dostupan ako učitavanje rasporeda ne uspe.
-          this.render();
-          await this.loadHome();
-          this.render();
+          const value = password.value;
+          password.value = '';
+          await this.signIn(email.value.trim(), value);
         });
       } }, [
         field('E-pošta', email),
@@ -133,27 +134,38 @@
       ]);
     }
 
+    async signIn(email, password) {
+      this.account = await this.api.examLogin(email, password);
+      this.render();
+      await this.loadHome();
+      this.render();
+    }
+
     async loadHome() {
       const teacher = this.account.uloga === 'PROFESOR';
+      if (!teacher) {
+        this.profile = await this.get('/studenti/me');
+        this.render();
+      }
       const [subjects, periods, data] = await Promise.all([
         this.get(teacher ? '/predaje-predmet/moji' : '/predmet/all'),
         this.get('/rokovi'),
         teacher
           ? Promise.all([this.get('/ucionice'), this.get('/studenti')])
-          : Promise.all([this.get('/studenti/me'), this.get('/prijave/moje'), this.get('/rad/moj')]),
+          : Promise.all([this.get('/prijave/moje'), this.get('/rad/moj')]),
       ]);
       this.periods = periods;
       this.subjects = teacher ? subjects.map(({ predmet }) => predmet) : subjects;
       if (teacher) {
         [this.rooms, this.students] = data;
       } else {
-        [this.profile, this.registrations, this.works] = data;
-        if (!this.choice.predmetId && this.registrations.length) {
-          const { grupa } = this.registrations[0];
-          const { termin } = grupa;
-          this.choice = { predmetId: termin.predmet.id, rokId: termin.rok.id, terminId: termin.id, grupaId: grupa.id };
-          await this.loadSchedule();
+        const [registrations, works] = data;
+        this.works = works;
+        if (!this.choice.predmetId && registrations.length) {
+          const { termin } = registrations[0].grupa;
+          this.choice = { predmetId: termin.predmet.id, rokId: termin.rok.id, terminId: termin.id };
         }
+        await this.loadSchedule();
       }
     }
 
@@ -171,7 +183,8 @@
         ['Grupa', 'grupaId', this.groups || [], (s) => s.naziv],
       ];
       return el('div', { class: 'exam-grid' }, controls.map(([label, key, items, name], index) => {
-        const input = select(items, name, this.choice[key]);
+        const input = select(items, name, this.choice[key], key === 'grupaId' ? 'Izaberite grupu' : undefined);
+        input.disabled = Boolean(this.work);
         input.addEventListener('change', () => this.run(async () => {
           this.choice[key] = Number(input.value) || undefined;
           for (const [, child] of controls.slice(index + 1)) {
@@ -201,9 +214,9 @@
           this.button('Osveži podatke', async () => { await this.loadHome(); this.render(); }),
           this.button('Odjavi se', () => this.logout()),
         ]),
-        ...(teacher ? [] : [this.studentFields()]),
+        ...(teacher ? [] : [this.section('Podaci za polaganje', [this.studentFields(), this.schedule()])]),
         ...(!teacher && this.work ? [this.activeWork()] : []),
-        this.schedule(),
+        ...(teacher ? [this.schedule()] : []),
         ...(teacher ? this.teacherTools() : this.studentTools()),
         ...(this.review ? [this.reviewSection()] : []),
       );
@@ -243,20 +256,24 @@
     }
 
     studentFields() {
-      const { ime, prezime, brIndeksa } = this.profile || this.identity;
-      const fullName = [ime, prezime].filter(Boolean).join(' ');
+      const { ime, prezime, brIndeksa, godUpisa } = this.profile || {};
       return el('div', { class: 'exam-grid' }, [
-        field('Ime i prezime', el('input', { value: fullName, readonly: true })),
-        field('Broj indeksa', el('input', { value: brIndeksa || '', readonly: true })),
+        field('Ime', el('input', { value: ime, readonly: true })),
+        field('Prezime', el('input', { value: prezime, readonly: true })),
+        field('Broj indeksa', el('input', { value: brIndeksa?.split('/')[0], readonly: true })),
+        field('Godina upisa', el('input', { value: godUpisa, readonly: true })),
       ]);
     }
 
     studentTools() {
       const group = this.choice.grupaId;
-      const buttons = group ? el('div', { class: 'exam-actions' }, [
-        this.button('Otvori zadatak', () => this.openTask(), true),
-      ]) : el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za polaganje.' });
       const submitted = (this.works || []).filter((work) => work.status !== 'PREUZET');
+      const pending = (this.works || []).some((work) => work.status === 'PREUZET' && work.zadatak.grupa.id === group);
+      const buttons = this.work ? null : !group
+        ? el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za polaganje.' })
+        : submitted.some((work) => work.zadatak.grupa.id === group)
+          ? el('p', { class: 'exam-detail', text: 'Rad za ovu grupu je predat.' })
+          : this.button(pending ? 'Nastavi ispit' : 'Započni ispit', () => this.openTask(), true);
       return [
         buttons,
         this.section('Moje predaje', submitted.length
@@ -266,15 +283,17 @@
     }
 
     activeWork() {
-      const local = el('p', { class: 'exam-detail', text: this.work.syncLabel || 'Automatsko slanje na svakih 60 sekundi.' });
+      const local = el('p', { class: 'exam-detail', text: this.work.syncLabel || 'Izmene se automatski čuvaju na GitHub-u.' });
       this.syncLabel = local;
       return this.section(this.work.rad.zadatak.naziv, [
         local,
         el('div', { class: 'exam-actions' }, [
           this.button('Pošalji radnu kopiju', () => this.sync(false)),
-          this.button('Predaj rad', async () => {
-            if (window.confirm('Predati trenutnu verziju rada? Predaja je konačna.')) await this.sync(true);
-          }, true),
+          el('button', { type: 'button', class: 'exam-button exam-primary', text: 'Predaj rad', onclick: () => {
+            if (this.finalRequested || !window.confirm('Predati trenutnu verziju rada? Predaja je konačna.')) return;
+            this.finalRequested = true;
+            this.tick();
+          } }),
         ]),
         this.button('Otvori kopiju sa servera', async () => {
           if (!window.confirm('Trenutni lokalni fajlovi ostaju u zasebnom folderu. Otvoriti kopiju sa servera?')) return;
@@ -286,8 +305,9 @@
     async openTask(serverCopy = false) {
       const group = this.choice.grupaId;
       const active = this.work;
-      await this.flushProject();
       if (serverCopy) {
+        if (this.isReadOnly(active.directory)) return;
+        await this.flushProject();
         await this.useProject(active.rad.zadatak.id, true);
         return;
       }
@@ -296,22 +316,28 @@
       const resumed = works.find((work) => work.status === 'PREUZET' && work.zadatak.grupa.id === group);
       const task = resumed?.zadatak || await this.get('/zadaci/grupa/' + group);
       if (!task?.id) throw new Error('Za ovu grupu još nije objavljen zadatak.');
-      if (active && active.rad.zadatak.id !== task.id) await this.sync(false);
       await this.useProject(task.id, false);
     }
 
     async useProject(taskId, serverCopy) {
       const work = await this.api.examPrepare(taskId, serverCopy);
-      work.serverOffset = Date.parse(work.vremeServera) - work.responseTime;
+      if (this.work && this.work.directory !== work.directory) this.readOnlyRoots.add(this.work.directory);
+      const now = performance.now();
+      work.krajTerminaMono = now + work.preostaloTermina;
+      work.krajPredajeMono = now + work.preostaloPredaje;
       this.work = work;
+      this.finalRequested = false;
       this.review = null;
       await this.openFolder(work.directory, work.rad.zadatak.naziv);
-      this.tick();
       this.render();
-      this.message('Rad je otvoren. Lokalni folder: ' + work.directory);
+      this.tick();
+      this.message('Ispit je započet.');
     }
 
     isReadOnly(file) {
+      if (this.work && (file === this.work.directory || relative(this.work.directory, file))) {
+        return this.finalRequested || this.remaining(this.work.krajTerminaMono) <= 0;
+      }
       return [...this.readOnlyRoots].some((root) => Boolean(relative(root, file)));
     }
 
@@ -341,34 +367,46 @@
     }
 
     async flushProject() {
-      if (!this.work) return;
-      for (const doc of [...this.documents.docs]) {
-        if (relative(this.work.directory, doc.path) && this.documents.isDirty(doc)) await this.documents.save(doc, { silent: true });
+      const work = this.work;
+      if (!work) return;
+      const flush = (this.flushing || Promise.resolve()).catch(() => {}).then(async () => {
+        for (const doc of [...this.documents.docs]) {
+          if (relative(work.directory, doc.path) && this.documents.isDirty(doc)) await this.documents.save(doc, { silent: true });
+        }
+      });
+      this.flushing = flush;
+      try {
+        await flush;
+      } finally {
+        if (this.flushing === flush) this.flushing = null;
       }
     }
 
-    async sync(final) {
+    async sync(final, poIsteku = false) {
       if (!this.work) return;
-      if (final && this.documents.docs.some((doc) => !doc.path && this.documents.isDirty(doc))) {
-        throw new Error('Sačuvajte nove fajlove u folderu projekta pre predaje.');
-      }
       await this.flushProject();
       if (final && this.documents.docs.some((doc) => relative(this.work.directory, doc.path) && this.documents.isDirty(doc))) {
         throw new Error('Kod se još menja. Sačuvajte fajlove pa ponovite predaju.');
       }
-      if (final) this.editor.updateOptions({ readOnly: true });
       try {
-        const result = await this.api.examSync(final);
+        const result = await this.api.examSync(final, poIsteku);
         if (final) {
           this.works = [...(this.works || []).filter((item) => item.id !== result.rad.id), result.rad];
           this.readOnlyRoots.add(this.work.directory);
           this.work = null;
+          this.finalRequested = false;
           this.tick();
           this.render();
-          this.message('Rad je uspešno predat.');
-          toast('Rad je uspešno predat.', 'success');
+          if (result.matches === false) {
+            this.message('Na serveru je zaključana druga verzija. Poslednje izmene su sačuvane lokalno.', true);
+          } else if (result.matches === null) {
+            this.message('Rad je zaključan na serveru. Podudaranje sa lokalnim fajlovima nije potvrđeno.', true);
+          } else {
+            this.message('Rad je uspešno predat.');
+            toast('Rad je uspešno predat.', 'success');
+          }
         } else if (!result.unchanged) {
-          this.work.syncLabel = 'Radna kopija poslata u ' + new Date().toLocaleTimeString('sr-Latn-RS') + '.';
+          this.work.syncLabel = 'Radna kopija sačuvana na GitHub-u u ' + new Date().toLocaleTimeString('sr-Latn-RS') + '.';
           this.syncLabel.textContent = this.work.syncLabel;
           this.message('');
         }
@@ -378,24 +416,41 @@
           this.syncLabel.textContent = this.work.syncLabel;
         }
         throw error;
-      } finally {
-        if (final) this.editor.updateOptions({ readOnly: this.isReadOnly(this.documents.active?.path) });
       }
     }
 
     remaining(deadline) {
-      return Date.parse(deadline) - Date.now() - (this.work?.serverOffset || 0);
+      return deadline - performance.now();
     }
 
     tick() {
       this.timer.hidden = !this.work;
       if (!this.work) return;
-      const examMs = this.remaining(this.work.krajTermina);
-      const ms = examMs > 0 ? examMs : this.remaining(this.work.krajPredaje);
-      const n = Math.max(0, Math.ceil(ms / 1000));
+      const examMs = this.remaining(this.work.krajTerminaMono);
+      if (examMs <= 0 || this.finalRequested) {
+        if (relative(this.work.directory, this.runner?.runDoc?.path)) this.runner.stop();
+        this.editor.updateOptions({ readOnly: this.isReadOnly(this.documents.active?.path) });
+        const auto = examMs <= 0 && (this.work.nextFinalAttempt === undefined ||
+          (this.remaining(this.work.krajPredajeMono) > 0 && performance.now() >= this.work.nextFinalAttempt));
+        if (!this.busy && (this.finalRequested || auto)) {
+          const poIsteku = !this.finalRequested;
+          this.finalRequested = true;
+          this.work.nextFinalAttempt = performance.now() + GITHUB_SAVE_DELAY_MS;
+          this.run(async () => {
+            try {
+              await this.sync(true, poIsteku);
+            } finally {
+              this.finalRequested = false;
+              this.editor.updateOptions({ readOnly: this.isReadOnly(this.documents.active?.path) });
+            }
+          });
+        }
+      }
+      const n = Math.max(0, Math.ceil(examMs / 1000));
       const format = (value) => String(value).padStart(2, '0');
       const clock = [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60].map(format).join(':');
-      this.timer.textContent = n === 0 ? 'Rok za predaju je istekao' : (examMs > 0 ? 'Do kraja termina ' : 'Do kraja predaje ') + clock;
+      this.timer.textContent = this.finalRequested ? 'Slanje konačnog rada…'
+        : n === 0 ? 'Ispit završen · 00:00:00' : 'Do kraja ispita ' + clock;
       this.timer.classList.toggle('exam-urgent', examMs <= 300_000);
     }
 

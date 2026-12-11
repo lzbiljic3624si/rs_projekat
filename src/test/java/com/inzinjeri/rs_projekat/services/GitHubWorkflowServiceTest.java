@@ -78,6 +78,7 @@ class GitHubWorkflowServiceTest {
         when(radovi.save(any())).thenAnswer(call -> { Rad r=call.getArgument(0); r.setId(8L); return r; });
         when(zadaci.save(any())).thenAnswer(call -> call.getArgument(0));
         when(github.publish(anyString(),anyString(),anyList(),any())).thenReturn(submitted);
+        when(github.publishSnapshot(anyString(),anyString(),anyList(),any())).thenReturn(submitted);
     }
 
     @Test
@@ -86,13 +87,13 @@ class GitHubWorkflowServiceTest {
         assertEquals(StatusRada.PREDAT,odgovor.getStatus()); assertEquals(submitted,odgovor.getGithubCommit());
         assertEquals(source,odgovor.getIzvorniCommit()); assertNotNull(odgovor.getVremePredaje());
         assertTrue(odgovor.getRepoPutanjaResenja().contains("/tree/"+submitted+"/Programiranje/Grupa1/pperic2126si"));
-        verify(github).publish(eq("prof/novembar"),eq("Programiranje/Grupa1/pperic2126si"),
+        verify(github).publishSnapshot(eq("prof/novembar"),eq("Programiranje/Grupa1/pperic2126si"),
                 argThat(files -> files.size()==1 && java.util.Arrays.equals(new byte[]{0,1,2,-1},files.getFirst().content())),isNull());
     }
 
     @Test
     void githubGreskaNeOznacavaRadKaoPredat() {
-        when(github.publish(anyString(),anyString(),anyList(),any())).thenThrow(new GitHubException(503,"GitHub nije dostupan"));
+        when(github.publishSnapshot(anyString(),anyString(),anyList(),any())).thenThrow(new GitHubException(503,"GitHub nije dostupan"));
         assertThrows(GitHubException.class,()->radService.predaj(8L,List.of(file),List.of("A.java"),studentAuth));
         assertEquals(StatusRada.PREUZET,rad.getStatus()); assertNull(rad.getGithubCommit()); assertNull(rad.getVremePredaje());
         verify(radovi,never()).save(any());
@@ -133,6 +134,23 @@ class GitHubWorkflowServiceTest {
         verifyNoInteractions(github);
     }
 
+    @Test
+    void istekPredajeZakljucavaPoslednjiGitHubCommitAkoJeIdeZatvoren() {
+        rad.setGithubCommit(submitted);
+        Clock posleRoka = Clock.fixed(Instant.parse("2030-06-15T10:05:01Z"), ZoneId.of("Europe/Belgrade"));
+        var kopije = mock(RadnaKopijaService.class);
+        var service = new RadService(radovi, studenti, zadaci, prijave, predaje, posleRoka, github, kopije);
+
+        service.predajIstekli(8L);
+        service.predajIstekli(8L);
+
+        assertEquals(StatusRada.PREDAT, rad.getStatus());
+        assertEquals(LocalDateTime.of(2030, 6, 15, 12, 0), rad.getVremePredaje());
+        assertEquals(submitted, rad.getGithubCommit());
+        verify(kopije).obrisi(8L);
+        verifyNoInteractions(github);
+    }
+
     @ParameterizedTest
     @EnumSource(value = StatusRada.class, names = {"PREDAT", "OCENJEN"})
     void ponovniPocetakPredatogIliOcenjenogRadaNeMenjaPredaju(StatusRada status) {
@@ -153,10 +171,13 @@ class GitHubWorkflowServiceTest {
     }
 
     @Test
-    void prviPocetakCuvaIzvorniCommitIFolderObjavljenogZadatka() {
+    void prviPocetakKopiraObjavljeniZadatakUFolderStudentaPoredZadatka() {
         grupa.setNaziv("Preimenovana grupa");
         grupa.getTermin().getPredmet().setNaziv("Preimenovan predmet");
         when(radovi.findByStudentIZadatakZaIzmenu(7L,5L)).thenReturn(Optional.empty());
+        var fajlovi = List.of(new GitHubService.UploadFile("A.java", new byte[]{1}));
+        when(github.fajlovi("prof/novembar", source, "Programiranje/Grupa1/zadatak")).thenReturn(fajlovi);
+        when(github.publishSnapshot("prof/novembar", "Programiranje/Grupa1/pperic2126si", fajlovi, null)).thenReturn(submitted);
 
         var odgovor = radService.zapocni(5L, studentAuth);
 
@@ -172,7 +193,35 @@ class GitHubWorkflowServiceTest {
         assertEquals("Programiranje/Grupa1/pperic2126si", sacuvan.getValue().getGithubFolder());
         zadatak.setGithubCommit("f".repeat(40));
         assertEquals(source, sacuvan.getValue().getIzvorniCommit());
-        assertNull(sacuvan.getValue().getGithubCommit());
+        assertEquals(submitted, sacuvan.getValue().getGithubCommit());
+    }
+
+    @Test
+    void nastavakRadaPreuzimaStvarniGitHubVrhIStavljaKopijuPoredZadatka() {
+        String stariRepo = "prof/rcode-rad-5-7";
+        String poslednjiCommit = "d".repeat(40);
+        rad.setGithubRepo(stariRepo);
+        rad.setGithubFolder("rad-5-7");
+        rad.setGithubCommit(source);
+        when(radovi.findByStudentIZadatakZaIzmenu(7L, 5L)).thenReturn(Optional.of(rad));
+        var files = List.of(new GitHubService.UploadFile("A.java", new byte[]{42}));
+        when(github.head(stariRepo)).thenReturn(poslednjiCommit);
+        when(github.fajlovi(stariRepo, poslednjiCommit, "rad-5-7")).thenReturn(files);
+        when(github.publishSnapshot("prof/novembar", "Programiranje/Grupa1/pperic2126si", files, null)).thenReturn(submitted);
+
+        radService.zapocni(5L, studentAuth);
+
+        assertEquals("prof/novembar", rad.getGithubRepo());
+        assertEquals("Programiranje/Grupa1/pperic2126si", rad.getGithubFolder());
+        assertEquals(submitted, rad.getGithubCommit());
+        assertEquals(StatusRada.PREUZET, rad.getStatus());
+    }
+
+    @Test
+    void automatskaPredajaPreKrajaNeMenjaStatusNitiPiseNaGitHub() {
+        assertThrows(ConflictException.class, () ->
+                radService.predaj(8L, List.of(file), List.of("A.java"), "0", true, studentAuth));
+        assertEquals(StatusRada.PREUZET, rad.getStatus());
         verifyNoInteractions(github);
     }
 
@@ -393,7 +442,7 @@ class GitHubWorkflowServiceTest {
     void kolizijaRezervnogStudentskogFolderaDobijaSledeciSlobodanNaziv() {
         when(radovi.pronadjiFolderZaIzmenu("prof/novembar","Programiranje/Grupa1/pperic2126si")).thenReturn(List.of(new Rad()));
         when(radovi.pronadjiFolderZaIzmenu("prof/novembar","Programiranje/Grupa1/pperic2126si-7")).thenReturn(List.of(new Rad()));
-        var odgovor = radService.zapocni(5L,studentAuth);
-        assertEquals("pperic2126si-7-2",odgovor.nazivFoldera());
+        radService.preuzmi(5L,studentAuth);
+        verify(radovi).save(argThat(r -> "Programiranje/Grupa1/pperic2126si-7-2".equals(r.getGithubFolder())));
     }
 }

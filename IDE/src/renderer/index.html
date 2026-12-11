@@ -20,7 +20,7 @@
    └──────────────────────────────────────────────────────────┘
 
    Skripte na dnu se učitavaju REDOM, bez bundlera (namerno — vidi README):
-   svaka dodaje svoj deo u globalni objekat window.VimKod, a app.js ih na
+   svaka dodaje svoj deo u globalni objekat window.RCode, a app.js ih na
    kraju povezuje.
 -->
 <html lang="sr-Latn">
@@ -36,7 +36,7 @@
   -->
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self'">
-  <title>VimKod</title>
+  <title>RCode</title>
   <link rel="stylesheet" href="../../node_modules/@xterm/xterm/css/xterm.css">
   <link rel="stylesheet" href="css/app.css">
 </head>
@@ -81,7 +81,7 @@
         <!-- Prikazuje se kad nijedan fajl nije otvoren -->
         <div id="welcome" class="welcome" hidden>
           <div class="welcome-inner">
-            <div class="welcome-logo"><span class="logo-vim">Vim</span><span class="logo-kod">Kod</span></div>
+            <div class="welcome-logo"><span class="logo-r">R</span><span class="logo-code">Code</span></div>
             <p class="welcome-subtitle">Monaco editor + Vim + Java, u Electronu</p>
             <div class="welcome-columns">
               <section>
@@ -194,7 +194,7 @@
     ===== Skripte (redosled je bitan!) =====
     1. Monaco-ov AMD loader definiše globalne require() i define().
        Ako fajl ne postoji (nije pokrenut "npm install"), app.js to prijavi.
-    2. Naše skripte: svaka je IIFE koja dodaje svoj deo u window.VimKod.
+    2. Naše skripte: svaka je IIFE koja dodaje svoj deo u window.RCode.
        NEMA "UMD" obrasca — Monaco-ov loader bi "oteo" anonimni define().
   -->
   <script src="../../node_modules/@xterm/xterm/lib/xterm.js"></script>

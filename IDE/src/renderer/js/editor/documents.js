@@ -21,7 +21,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   const NEW_FILE_TEMPLATE = [
     'public class Main {',
@@ -92,7 +92,7 @@
     /** Novi, još nesačuvan Java fajl (čuva se kroz "Sačuvaj kao"). */
     newUntitled(content = NEW_FILE_TEMPLATE) {
       const name = `Bez-imena-${++this._untitledCounter}.java`;
-      const uri = this.monaco.Uri.parse(`inmemory://vimkod/${name}`);
+      const uri = this.monaco.Uri.parse(`inmemory://rcode/${name}`);
       const doc = this._create({ path: null, name, content, language: 'java', uri });
       this.activate(doc);
       return doc;

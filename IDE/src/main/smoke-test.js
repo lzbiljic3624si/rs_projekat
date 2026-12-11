@@ -64,7 +64,7 @@ function attachSmokeTest({ app, ipcMain, win, timeoutMs = 60_000, log = console.
 /** Pretvara izveštaj u tekst za terminal. Izvezeno radi testiranja. */
 function formatReport({ report, fatal, consoleMessages = [] }) {
   const checks = (report && report.checks) || [];
-  const out = ['', '=== VimKod — provera okruženja (smoke test) ==='];
+  const out = ['', '=== RCode — provera okruženja (smoke test) ==='];
   for (const c of checks) out.push(`  ${LABELS[c.status] || c.status} ${c.name}${c.detail ? ' — ' + c.detail : ''}`);
   if (fatal) out.push(`  ${LABELS.fail} ${fatal}`);
   if (consoleMessages.length) {

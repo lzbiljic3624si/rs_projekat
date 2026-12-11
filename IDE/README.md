@@ -1,4 +1,4 @@
-# VimKod — Monaco + Vim + Java u Electronu
+# RCode — Monaco + Vim + Java u Electronu
 
 Primer desktop aplikacije za vežbe iz predmeta **Razvoj softvera**: editor koda koji izgleda kao
 **VS Code**, kuca se kao u **Vim-u** i razume **Javu** (lintovanje + pokretanje programa).
@@ -16,17 +16,21 @@ Primer desktop aplikacije za vežbe iz predmeta **Razvoj softvera**: editor koda
 
 ---
 
-## Ispit u VimKodu
+## Ispit u RCode-u
+
+Za lokalnu probu pokrenite `npm run demo:student` iz foldera `IDE`. RCode otvara panel **Ispit** direktno na profilu Ane Jovanović (indeks `42`, godina upisa `2024`) sa izborom između dve grupe. Možete da započnete probni zadatak, menjate kod i predate ga lokalnom demo serveru. Posle odjave možete ponovo da se prijavite kao `ana.jovanovic@example.test` sa lozinkom `rcode-demo`.
 
 1. Pokrenite Spring Boot iz foldera `rs_projekat`. Server podrazumevano sluša na portu **6768**. U njegovom `.env` podesite MySQL, JWT i GitHub, kao u `.env.example`. Baza mora imati tabelu za radne kopije, koju Hibernate kreira pri pokretanju sa `DDL_AUTO=update`.
-2. Iz foldera `vimkod` pokrenite `npm ci`, zatim `npm start`. Za udaljeni server podesite `VIMKOD_API_URL` na njegovu HTTPS adresu pre pokretanja VimKoda. Lokalni podrazumevani URL je `http://127.0.0.1:6768`.
-3. Otvorite **Ispit** iz leve trake ili kroz komandu **VimKod: Ispitni panel** u paleti F1. Prijavite se postojećim studentskim ili nastavničkim nalogom.
+2. Iz foldera `IDE` pokrenite `npm ci`, zatim `npm start`. Za udaljeni server podesite `VIMKOD_API_URL` na njegovu HTTPS adresu pre pokretanja RCode-a. Lokalni podrazumevani URL je `http://127.0.0.1:6768`.
+3. Otvorite **Ispit** iz leve trake ili kroz komandu **RCode: Ispitni panel** u paleti F1. Prijavite se postojećim studentskim ili nastavničkim nalogom.
 
 **Nastavnik.** Izaberite predmet, ispitni rok, termin i grupu. Unesite naziv i izaberite folder projekta za objavu na GitHub-u. Pre početka termina dodajte e-poštu postojećih studentskih naloga na spisak grupe. U odeljku **Rešenja** možete da izaberete rok, termin, grupu, učionicu i studenta ili ostavite izborne filtere prazne. Otvorite predati rad, u editoru kliknite na red za komentar i unesite poene. Dugme **Preuzmi ZIP** čuva filtrirana rešenja u izabranu arhivu.
 
-**Student.** Proverite podatke svog naloga, izaberite termin i grupu, pa kliknite **Otvori zadatak**. Ako niste na spisku, dobićete poruku za tu grupu. Prvo otvaranje je dostupno tokom prvih 30 minuta termina. Kod uređujete u postojećem editoru, a označeni `TODO` redovi su istaknuti. Tajmer je u statusnoj traci. Rešenje se lokalno čuva tokom rada, a promenjena kopija se šalje serveru na svakih 60 sekundi. Ponovno otvaranje koristi lokalne fajlove. Dugme **Otvori kopiju sa servera** otvara poslednju poslatu verziju i zadržava postojeći lokalni folder. Za konačnu predaju izaberite **Predaj rad** do pet minuta posle kraja termina. Potvrđeni rad i komentari se nalaze u odeljku **Moje predaje**.
+**Student.** Proverite podatke svog naloga, izaberite termin i grupu, pa kliknite **Započni ispit**. Prvo pokretanje je dostupno studentima sa spiska tokom prvih 30 minuta termina. Zadatak se kopira u studentski folder pored foldera `zadatak` u privatnom GitHub repozitorijumu roka. Tajmer u statusnoj traci odbrojava do kraja termina. RCode automatski šalje radne kopije posle kratke pauze u kucanju. Za raniji završetak izaberite **Predaj rad**. Na isteku vremena server proverava rok pre nego što prihvati automatsku predaju. Ako je klijent nedostupan, server posle petominutnog roka za prenos zaključuje poslednju primljenu verziju. Potvrđeni rad i komentari dostupni su u odeljku **Moje predaje**.
 
-VimKod može da popuni e-poštu iz `VIMKOD_EMAIL`, `EMAIL` ili `USERPRINCIPALNAME`. Ako računar koristi samo korisničko ime, podesite `VIMKOD_EMAIL_DOMAIN` da bi ga VimKod spojio sa domenom. Opciona polja okruženja su i `VIMKOD_IME`, `VIMKOD_PREZIME` i `VIMKOD_INDEKS`. Posle prijave prikazuju se podaci verifikovanog naloga na serveru.
+GitHub token servera mora imati pravo čitanja i pisanja sadržaja privatnog repozitorijuma povezanog sa rokom. Putanja unutar repozitorijuma ima oblik `rok/predmet/grupa/zadatak` za početni projekat i `rok/predmet/grupa/<studentski-folder>` za svaki rad.
+
+RCode pokušava da popuni e-poštu iz `VIMKOD_EMAIL`, `USERPRINCIPALNAME`, `EMAIL` ili korisničkog naloga u operativnom sistemu. Ako Windows vrati samo kratko korisničko ime, podesite `VIMKOD_EMAIL_DOMAIN` da bi ga RCode spojio sa domenom ili unesite e-poštu ručno. Posle prijave se u odeljku **Podaci za polaganje** automatski popunjavaju ime, prezime, broj indeksa i godina upisa sa studentskog naloga na serveru. Grupu student bira sa liste za izabrani termin.
 
 Za objavu, radnu kopiju i predaju važe ista ograničenja servera. Projekat može imati najviše 200 fajlova, 2 MiB po fajlu i 10 MiB ukupno. Novi fajl sačuvajte unutar foldera projekta kako bi ušao u predaju.
 
@@ -57,9 +61,9 @@ npm run dev        # kao start, ali sa otvorenim DevTools-om
    `npm ci`, pa dobijaju potpuno iste verzije svih paketa.
 3. Opciono (isprobajte na jednom računaru pre časa), napravite prenosivu verziju koja ne traži Node na računarima studenata:
    ```bash
-   npx @electron/packager . VimKod --platform=win32 --arch=x64 --out=dist
+   npx @electron/packager . RCode --platform=win32 --arch=x64 --out=dist
    ```
-   Rezultat je folder `dist/VimKod-win32-x64` sa `VimKod.exe`. Folder `examples` ide unutra.
+   Rezultat je folder `dist/RCode-win32-x64` sa `RCode.exe`. Folder `examples` ide unutra.
 4. Ako laboratorija koristi AppLocker ili antivirus, `.exe` iz korisničkog foldera može biti blokiran.
    Proverite unapred ili zamolite administratora da dozvoli folder.
 5. Snimite kratak video demonstracije kao rezervu.
@@ -149,7 +153,7 @@ Aplikacija se pokrene, renderer prođe kroz niz provera, a main proces ispiše i
 i izađe sa kodom 0 (sve OK) ili 1 (nešto ne radi):
 
 ```
-=== VimKod — provera okruženja (smoke test) ===
+=== RCode — provera okruženja (smoke test) ===
   [ OK ] Preload API (window.electronAPI) — 18 funkcija dostupno
   [ OK ] IPC: main proces odgovara — Electron 45.4.1, Chromium …, Node …
   [ OK ] Monaco editor i Java jezik
@@ -174,7 +178,7 @@ pokreću iz aplikacije: **Pomoć → Provera okruženja** (rezultat ide u panel 
 | `F5` / `Shift+F5` | pokreni / zaustavi Java program |
 | `Ctrl+S`, `Ctrl+Shift+S` | sačuvaj (+ javac provera), sačuvaj kao |
 | `Ctrl+Shift+B` | provera kompajlerom bez pokretanja |
-| `F1`, `Ctrl+Shift+P` | paleta komandi (komande počinju sa "VimKod:") |
+| `F1`, `Ctrl+Shift+P` | paleta komandi (komande počinju sa "RCode:") |
 | `Ctrl+Shift+E`, `Ctrl+J` | Explorer, donji panel |
 | `Ctrl+Shift+M`, `Ctrl+Shift+U` | Problemi, Izlaz |
 | `Ctrl+Shift+N`, `Ctrl+F4` | novi Java fajl, zatvori tab |
@@ -217,7 +221,7 @@ Testovi koji traže JDK se preskaču ako JDK nije instaliran.
 | U konzoli: "Could not create web worker(s)…" | Bezopasno upozorenje. Monaco tada radi pomoćne poslove u glavnoj niti, a za Javu to nije primetno. |
 | Vim komande (`h j k l`, `dd`) ne rade | Raspored tastature je ćirilični. Prebacite na latinicu (`Win+Space` / `Alt+Shift`). |
 | `{ }` i `[ ]` ne rade kao Vim pokreti | Na srpskom rasporedu se kucaju preko AltGr (= Ctrl+Alt). Kucanje u INSERT modu radi normalno. |
-| javac/java ne nalaze fajl, a putanja sadrži č/ć/š | Na Windows-u sa engleskim jezikom sistema Java ne prima takve putanje. Premestite projekat npr. u `C:\vezbe\vimkod`. |
+| javac/java ne nalaze fajl, a putanja sadrži č/ć/š | Na Windows-u sa engleskim jezikom sistema Java ne prima takve putanje. Premestite projekat npr. u `C:\vezbe\rcode`. |
 | `npm start` "visi" pri prvom pokretanju | Preuzima se Electron (~100 MB). Iza proksija podesite `HTTPS_PROXY`. |
 
 ## 10. Moguća poboljšanja i nove tehnologije

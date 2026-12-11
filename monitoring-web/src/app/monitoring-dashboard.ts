@@ -12,6 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { MonitoringSession } from './monitoring-session';
+import { ExamPreparation } from './exam-preparation';
 
 interface ImenovaniIzbor {
   id: number;
@@ -52,7 +53,7 @@ interface MonitoringResponse {
 
 @Component({
   selector: 'app-monitoring-dashboard',
-  imports: [DatePipe],
+  imports: [DatePipe, ExamPreparation],
   templateUrl: './monitoring-dashboard.html',
 })
 export class MonitoringDashboard {
@@ -91,6 +92,8 @@ export class MonitoringDashboard {
       return termini.some((termin) => String(termin.id) === id) ? id : '';
     },
   });
+  protected readonly prikaziPripremu = signal(false);
+  protected readonly pripremaRadi = signal(false);
   protected readonly monitoring = httpResource<MonitoringResponse>(() => {
     const id = this.terminId();
     return id ? `/api/monitoring/termin/${id}` : undefined;

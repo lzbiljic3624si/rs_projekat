@@ -14,7 +14,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   VK.Emitter = class Emitter {
     constructor() {
@@ -36,7 +36,7 @@
           listener(...args);
         } catch (err) {
           // Greška jednog pretplatnika ne sme da spreči ostale.
-          console.error(`[VimKod] greška u obradi događaja '${event}':`, err);
+          console.error(`[RCode] greška u obradi događaja '${event}':`, err);
         }
       }
     }

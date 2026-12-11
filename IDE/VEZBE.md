@@ -1,7 +1,7 @@
 # Vežbe: Electron + Monaco editor (90 minuta)
 
 **Predmet:** Razvoj softvera
-**Projekat:** VimKod, editor koji izgleda kao VS Code, kuca se kao Vim i razume Javu
+**Projekat:** RCode, editor koji izgleda kao VS Code, kuca se kao Vim i razume Javu
 
 ## Cilj časa: tri ideje
 
@@ -96,7 +96,7 @@ Zašto se monaco-vim učitava **posle** Monaca (isti komentar).
 `bracketPairColorization`, `stickyScroll`. Promenite neku opciju uživo iz konzole:
 
 ```js
-VimKod.app.editor.updateOptions({ minimap: { enabled: false }, fontSize: 24 })
+RCode.app.editor.updateOptions({ minimap: { enabled: false }, fontSize: 24 })
 ```
 
 **`src/renderer/js/editor/documents.js`.** Ključna ideja: **model ≠ editor**. Jedan editor, a svaki tab je jedan model.
@@ -106,7 +106,7 @@ Pokažite i "nesačuvano" preko `getAlternativeVersionId()`: posle izmene i `u` 
 **Markeri uživo, iz konzole.** Ovo je ceo "API za greške":
 
 ```js
-const m = VimKod.app.editor.getModel();
+const m = RCode.app.editor.getModel();
 monaco.editor.setModelMarkers(m, 'demo', [{
   severity: monaco.MarkerSeverity.Error, message: 'Ćao sa vežbi!',
   startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 7,
@@ -150,7 +150,7 @@ Napomena za studente: Vim komande rade samo sa **latiničnim** rasporedom tastat
 - `:w`: javac nalazi 3 greške i 2 upozorenja. Pitanje: zašto JS linter ne vidi `int broj = "pet";`?
   (Nema informacije o **tipovima**. To zna samo pravi kompajler.)
 
-**`src/renderer/js/editor/lint-manager.js`.** Dva "vlasnika" markera (`vimkod-lint` i `javac`). javac markeri
+**`src/renderer/js/editor/lint-manager.js`.** Dva "vlasnika" markera (`rcode-lint` i `javac`). javac markeri
 se brišu čim se tekst promeni, jer više ne odgovaraju pozicijama.
 
 **`src/main/javac-output-parser.js`.** javac ne vraća JSON, nego tekst za ljude. Pokažite format (komentar na vrhu)

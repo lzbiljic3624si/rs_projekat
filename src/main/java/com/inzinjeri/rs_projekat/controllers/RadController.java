@@ -143,6 +143,9 @@ public class RadController {
                                      @RequestParam MultiValueMap<String, String> params,
                                      @RequestHeader(value = RadnaKopijaService.REVIZIJA_HEADER, required = false) String revizija,
                                      Authentication auth) {
+        if ("true".equals(params.getFirst("poIsteku"))) {
+            return EntityMappers.toResponse(radService.predaj(radId, files, params.get("paths"), revizija, true, auth));
+        }
         return EntityMappers.toResponse(radService.predaj(radId, files, params.get("paths"), revizija, auth));
     }
 

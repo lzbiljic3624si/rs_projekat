@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const VK = window.VimKod;
+  const VK = window.RCode;
 
   VK.TerminalView = class TerminalView {
     constructor({ api, panel, explorer }) {

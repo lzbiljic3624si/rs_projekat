@@ -10,6 +10,8 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDate;
+import java.time.LocalTime;
 
 public interface RadRepository extends JpaRepository<Rad, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -44,6 +46,14 @@ public interface RadRepository extends JpaRepository<Rad, Long> {
     boolean existsByZadatak_Grupa_Id(Long grupaId);
 
     List<Rad> findByZadatak_Grupa_Termin_Id(Long terminId);
+
+    @Query("""
+            select r.id from Rad r join r.zadatak.grupa.termin t
+            where r.status = :status and r.githubRepo is not null
+              and (t.datum < :datum or (t.datum = :datum and t.vremeKraj < :vreme))
+            """)
+    List<Long> istekliRadovi(@Param("status") StatusRada status, @Param("datum") LocalDate datum,
+                            @Param("vreme") LocalTime vreme);
 
     @Query("select r from Rad r where r.zadatak.grupa.termin.predmet.id = :predmetId and (:status is null or r.status = :status)")
     List<Rad> findByPredmetIdAndStatus(@Param("predmetId") Long predmetId, @Param("status") StatusRada status);

@@ -1,2 +1,3 @@
-TODO: dodati citanje studenta iz operativnog sistema
-TODO: kada se preuzme riypo i pocen rad IDE se auto otvara
+TODO: Optimizovati pravljenje pocetnog repozitorijuma  za pocetak roka
+TODO: Optimizovati razlikovanje izmedju ispita i kolokvijuma
+TODO: Optimizovati proveravanje da li je studenat na listi (trenutno se proverava po grupi ali u relanom zivotu treba samo proveravanje liste bez grupa)

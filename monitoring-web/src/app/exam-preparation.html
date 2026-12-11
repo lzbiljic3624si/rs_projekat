@@ -1,0 +1,215 @@
+<section id="priprema-ispita" class="surface selection mt-3" aria-labelledby="naslov-pripreme">
+  <h2 id="naslov-pripreme" class="mb-3">Priprema ispita</h2>
+
+  @if (zauzeto()) {
+    <p class="text-secondary" role="status">{{ zauzeto() }} je u toku…</p>
+  }
+  @if (greska()) {
+    <p class="alert alert-danger" role="alert">{{ greska() }}</p>
+  }
+  @if (potvrda()) {
+    <p class="alert alert-success" role="status">{{ potvrda() }}</p>
+  }
+
+  <fieldset [disabled]="!!zauzeto()">
+    <div class="row g-3 mb-4 align-items-end">
+      <div class="col-md-6">
+        <label for="grupa-ispita" class="form-label">Grupa</label>
+        <select
+          id="grupa-ispita"
+          #izborGrupe
+          class="form-select"
+          [disabled]="!grupe.hasValue() || !grupe.value().length"
+          (change)="promeniGrupu(izborGrupe.value)"
+        >
+          <option value="" [selected]="!grupa()">Izaberite grupu</option>
+          @if (grupe.hasValue()) {
+            @for (stavka of grupe.value(); track stavka.id) {
+              <option [value]="stavka.id" [selected]="stavka.id === grupa()?.id">
+                {{ stavka.naziv }}
+              </option>
+            }
+          }
+        </select>
+        @if (grupe.error()) {
+          <p class="text-danger mb-1" role="alert">Učitavanje grupa nije uspelo.</p>
+          <button type="button" class="btn btn-outline-secondary" (click)="grupe.reload()">
+            Pokušaj ponovo
+          </button>
+        } @else if (grupe.isLoading()) {
+          <p class="text-secondary mb-0" role="status">Učitavanje grupa…</p>
+        } @else if (grupe.hasValue() && !grupe.value().length) {
+          <p class="text-secondary mb-0">Za ovaj termin još nema grupa.</p>
+        }
+      </div>
+      <form class="col-md-6" (submit)="dodajGrupu($event)">
+        <label for="nova-grupa" class="form-label">Naziv nove grupe</label>
+        <div class="d-flex flex-wrap gap-2">
+          <input
+            id="nova-grupa"
+            class="form-control w-auto flex-grow-1"
+            [formField]="obrazac.grupa"
+          />
+          <button
+            type="submit"
+            class="btn btn-outline-secondary"
+            [disabled]="!obrazac.grupa().valid()"
+          >
+            Dodaj grupu
+          </button>
+        </div>
+      </form>
+    </div>
+
+    <div class="row g-4">
+      <div class="col-lg-7">
+        <h3 class="h5">Zadatak na GitHub-u</h3>
+        @if (repo(); as adresa) {
+          <p class="text-secondary text-break mb-3">
+            Repozitorijum roka
+            <a [href]="adresa" target="_blank" rel="noopener noreferrer">{{ adresa }}</a>
+          </p>
+        } @else if (rok.hasValue()) {
+          <form class="mb-3" (submit)="poveziRepo($event)">
+            <label for="repo-roka" class="form-label"
+              >Adresa privatnog GitHub repozitorijuma roka</label
+            >
+            <div class="d-flex flex-wrap gap-2">
+              <input
+                id="repo-roka"
+                type="url"
+                class="form-control w-auto flex-grow-1"
+                [formField]="obrazac.repo"
+                placeholder="https://github.com/vlasnik/repozitorijum"
+              />
+              <button
+                type="submit"
+                class="btn btn-outline-secondary"
+                [disabled]="!obrazac.repo().valid()"
+              >
+                Poveži repozitorijum
+              </button>
+            </div>
+          </form>
+        } @else if (rok.error()) {
+          <p class="text-danger" role="alert">Podaci o GitHub repozitorijumu nisu dostupni.</p>
+          <button type="button" class="btn btn-outline-secondary mb-3" (click)="rok.reload()">
+            Pokušaj ponovo
+          </button>
+        }
+
+        @if (grupa()) {
+          @if (objavljeniLink(); as adresa) {
+            <p class="mb-3">
+              <a [href]="adresa" target="_blank" rel="noopener noreferrer"
+                >Otvori objavljeni zadatak za ovu grupu</a
+              >
+            </p>
+          } @else if (greskaZadatka()) {
+            <p class="text-danger mb-2" role="alert">Učitavanje zadatka nije uspelo.</p>
+            <button type="button" class="btn btn-outline-secondary mb-3" (click)="zadatak.reload()">
+              Pokušaj ponovo
+            </button>
+          }
+          @if (repo()) {
+            <form id="objava-zadatka" (submit)="objavi($event, izborFoldera)">
+              <label for="naziv-zadatka" class="form-label">Naziv zadatka</label>
+              <input id="naziv-zadatka" class="form-control mb-3" [formField]="obrazac.naslov" />
+              <label for="folder-zadatka" class="form-label">Folder projekta</label>
+              <input
+                id="folder-zadatka"
+                #izborFoldera
+                type="file"
+                class="form-control"
+                webkitdirectory
+                multiple
+                (change)="izaberiFolder(izborFoldera.files)"
+              />
+              @if (greskaFoldera()) {
+                <p class="mt-2 text-danger" role="alert">{{ greskaFoldera() }}</p>
+              }
+              @if (folder(); as izabrani) {
+                <details class="mt-2 text-break">
+                  <summary>
+                    {{ izabrani.naziv }} · {{ izabrani.fajlovi.length }} fajlova za objavu
+                  </summary>
+                  <ul class="mb-1">
+                    @for (stavka of izabrani.fajlovi; track stavka.fajl) {
+                      <li>{{ stavka.putanja }}</li>
+                    }
+                  </ul>
+                  @if (izabrani.preskoceno) {
+                    <p class="text-secondary mb-0">
+                      Preskočeno {{ izabrani.preskoceno }} fajlova iz podešavanja ili izlaza alata.
+                    </p>
+                  }
+                </details>
+              }
+              <button
+                type="submit"
+                class="btn btn-primary mt-3"
+                [disabled]="
+                  !folder() || !obrazac.naslov().valid() || zadatak.isLoading() || !!greskaZadatka()
+                "
+              >
+                {{
+                  objavljeniLink() ? 'Ažuriraj zadatak na GitHub-u' : 'Objavi zadatak na GitHub-u'
+                }}
+              </button>
+            </form>
+          }
+        } @else {
+          <p class="text-secondary mb-0">Izaberite grupu kojoj je zadatak namenjen.</p>
+        }
+      </div>
+
+      @if (grupa()) {
+        <div class="col-lg-5">
+          <h3 class="h5">Spisak studenata</h3>
+          @if (spisak.hasValue()) {
+            @if (spisak.value().length) {
+              <details class="mb-3 text-break">
+                <summary>Prijavljeni studenti ({{ spisak.value().length }})</summary>
+                <ul class="mb-0">
+                  @for (prijava of spisak.value(); track prijava.student.id) {
+                    <li>
+                      {{ prijava.student.ime }} {{ prijava.student.prezime }} ·
+                      {{ prijava.student.email }}
+                    </li>
+                  }
+                </ul>
+              </details>
+            } @else {
+              <p class="text-secondary mb-3">Spisak je prazan.</p>
+            }
+          } @else if (spisak.error()) {
+            <p class="text-danger mb-2" role="alert">Učitavanje spiska nije uspelo.</p>
+            <button type="button" class="btn btn-outline-secondary mb-3" (click)="spisak.reload()">
+              Pokušaj ponovo
+            </button>
+          }
+          <form id="upis-studenata" (submit)="dodajStudente($event)">
+            <label for="mejlovi-studenata" class="form-label">Mejl adrese studenata</label>
+            <textarea
+              id="mejlovi-studenata"
+              class="form-control"
+              rows="3"
+              [formField]="obrazac.studenti"
+              aria-describedby="uputstvo-spiska"
+            ></textarea>
+            <p id="uputstvo-spiska" class="form-text">
+              Dodajte postojeće naloge pre početka termina. Adrese odvojite novim redom ili zarezom.
+            </p>
+            <button
+              type="submit"
+              class="btn btn-outline-secondary"
+              [disabled]="!obrazac.studenti().valid()"
+            >
+              Dodaj na spisak
+            </button>
+          </form>
+        </div>
+      }
+    </div>
+  </fieldset>
+</section>

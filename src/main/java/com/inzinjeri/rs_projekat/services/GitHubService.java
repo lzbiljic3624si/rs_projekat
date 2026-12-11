@@ -20,14 +20,19 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -76,6 +81,12 @@ public class GitHubService {
     public void verifyRepository(String repo) {
         String branch = repositoryBranch(repo);
         head(repo, branch);
+    }
+
+    public List<UploadFile> fajlovi(String repo, String commit, String folder) {
+        repositoryBranch(repo);
+        return treeAt(repo, commit, folder).stream().filter(entry -> "blob".equals(entry.type()))
+                .map(entry -> new UploadFile(entry.path(), readBlob(repo, commit, entry).content())).toList();
     }
 
     // Vraca SHA trenutno poslednjeg commita na podrazumevanoj grani.
@@ -235,6 +246,14 @@ public class GitHubService {
 
     // Objavljuje folder; expectedCommit stiti postojeci rad od pregazivanja tudjih izmena.
     public String publish(String repo, String folder, List<UploadFile> files, String expectedCommit) {
+        return publish(repo, folder, files, expectedCommit, false);
+    }
+
+    public String publishSnapshot(String repo, String folder, List<UploadFile> files, String expectedCommit) {
+        return publish(repo, folder, files, expectedCommit, true);
+    }
+
+    private String publish(String repo, String folder, List<UploadFile> files, String expectedCommit, boolean snapshot) {
         String branch = repositoryBranch(repo);
         folder = GitHubFiles.path(folder);
         validateUpload(files);
@@ -249,17 +268,26 @@ public class GitHubService {
             String parent = head(repo, branch);
             String root = commitTree(repo, parent);
             String current = folderTree(repo, root, folder);
-            if (expectedCommit == null ? current != null : !expectedFolder.equals(current)) {
-                throw new GitHubException(409,
-                        "Folder vec postoji ili je izmenjen. Proveri GitHub i sacuvanu vezu pre ponovnog upisa");
-            }
+            boolean konflikt = expectedCommit == null ? current != null : !expectedFolder.equals(current);
+            if (konflikt && !snapshot) throw konfliktFoldera();
             if (replacement == null) {
+                Map<String, TreeEntry> existing = snapshot && current != null ? entries(repo, current).stream()
+                        .filter(entry -> "blob".equals(entry.type()))
+                        .collect(Collectors.toMap(TreeEntry::path, Function.identity())) : Map.of();
+                boolean unchanged = existing.size() == files.size() && files.stream()
+                        .allMatch(file -> sameBlob(existing.get(file.path()), file.content()));
+                if (unchanged) return parent;
+                if (konflikt) throw konfliktFoldera();
                 List<Map<String, Object>> entries = new ArrayList<>();
                 for (UploadFile file : files) {
-                    entries.add(blobEntry(file.path(), writeBlob(repo, file.content())));
+                    TreeEntry previous = existing.get(file.path());
+                    String blob = sameBlob(previous, file.content()) ? previous.sha() : writeBlob(repo, file.content());
+                    entries.add(blobEntry(file.path(), blob));
                 }
                 replacement = responseSha(request(repo, HttpMethod.POST, "git/trees", Map.of("tree", entries), false));
             }
+            if (snapshot && replacement.equals(current)) return parent;
+            if (konflikt) throw konfliktFoldera();
             try {
                 return commitFolder(repo, branch, parent, root, folder, replacement);
             } catch (RefConflict ignored) {
@@ -267,6 +295,22 @@ public class GitHubService {
             }
         }
         throw new GitHubException(409, "Repozitorijum se istovremeno menja. Pokusaj ponovo");
+    }
+
+    private GitHubException konfliktFoldera() {
+        return new GitHubException(409,
+                "Folder vec postoji ili je izmenjen. Proveri GitHub i sacuvanu vezu pre ponovnog upisa");
+    }
+
+    private boolean sameBlob(TreeEntry entry, byte[] content) {
+        if (entry == null || entry.size() != content.length) return false;
+        try {
+            var digest = MessageDigest.getInstance(entry.sha().length() == 64 ? "SHA-256" : "SHA-1");
+            digest.update(("blob " + content.length + "\0").getBytes(StandardCharsets.UTF_8));
+            return entry.sha().equalsIgnoreCase(HexFormat.of().formatHex(digest.digest(content)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     // Menja tekstualni fajl samo ako njegov SHA jos odgovara verziji koju je korisnik ucitao.

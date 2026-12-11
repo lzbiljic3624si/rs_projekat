@@ -8,7 +8,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   VK.Layout = class Layout {
     constructor() {

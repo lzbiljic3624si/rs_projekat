@@ -24,7 +24,9 @@ describe('Monitoring ispita', () => {
   });
 
   function setField(id: string, value: string) {
-    const field = page.querySelector<HTMLInputElement | HTMLSelectElement>(`#${id}`)!;
+    const field = page.querySelector<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+      `#${id}`,
+    )!;
     field.value = value;
     expect(field.value).toBe(value);
     field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input'));
@@ -46,6 +48,121 @@ describe('Monitoring ispita', () => {
     login('STUDENT');
     expect(page.textContent).toContain('Pristup imaju samo profesori');
     http.expectNone('/api/ucionice');
+  });
+
+  it('vezuje repozitorijum i objavljuje folder za grupu iz izabranog termina', async () => {
+    login();
+    const ucionica = { id: 1, naziv: 'Lab 1' };
+    const rok = { id: 4, naziv: 'Januar', skolskaGodina: 2026, repoPutanja: null };
+    const grupa = { id: 6, naziv: 'Grupa A' };
+    http.expectOne('/api/ucionice').flush([ucionica]);
+    http
+      .expectOne('/api/predaje-predmet/moji')
+      .flush([{ predmet: { id: 3, naziv: 'Programiranje' } }]);
+    http.expectOne('/api/rokovi').flush([rok]);
+    await harness.fixture.whenStable();
+    setField('ucionica', '1');
+    setField('predmet', '3');
+    setField('rok', '4');
+    http
+      .expectOne((request) => request.url === '/api/termini')
+      .flush([
+        { id: 5, ucionica, datum: '2026-01-15', vremePocetka: '09:00', vremeKraja: '11:00' },
+      ]);
+    await harness.fixture.whenStable();
+    setField('termin', '5');
+    const napredak = {
+      ukupnoPrijavljenih: 0,
+      preuzeli: 0,
+      predali: 0,
+      josRade: 0,
+      pregledani: 0,
+      studenti: [],
+    };
+    http.expectOne('/api/monitoring/termin/5').flush(napredak);
+    page.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click();
+    TestBed.tick();
+    http.expectOne('/api/rokovi/4').flush(rok);
+    http.expectOne('/api/grupe?terminId=5').flush([]);
+    await harness.fixture.whenStable();
+
+    const submit = (selector: string) => {
+      page.querySelector(selector)!.dispatchEvent(new Event('submit', { cancelable: true }));
+      TestBed.tick();
+    };
+    setField('nova-grupa', grupa.naziv);
+    submit('form:has(#nova-grupa)');
+    const dodajGrupu = http.expectOne('/api/grupe');
+    expect(dodajGrupu.request.body).toEqual({ naziv: grupa.naziv, terminId: 5 });
+    dodajGrupu.flush(grupa.id);
+    TestBed.tick();
+    http.expectOne('/api/grupe?terminId=5').flush([grupa]);
+    const zadatakGrupe = await vi.waitFor(() => http.expectOne('/api/zadaci/grupa/6'));
+    zadatakGrupe.flush(null, { status: 404, statusText: 'Not Found' });
+    http.expectOne('/api/prijave/grupa/6').flush([]);
+    await harness.fixture.whenStable();
+    expect(page.querySelector<HTMLSelectElement>('#grupa-ispita')!.value).toBe('6');
+
+    const repoPutanja = 'https://github.com/vlasnik/januar';
+    setField('repo-roka', repoPutanja);
+    submit('form:has(#repo-roka)');
+    const povezi = http.expectOne('/api/rokovi/edit/4');
+    expect(povezi.request.method).toBe('PUT');
+    expect(povezi.request.body).toEqual({
+      naziv: rok.naziv,
+      skolskaGodina: rok.skolskaGodina,
+      repoPutanja,
+    });
+    povezi.flush({ ...rok, repoPutanja });
+    TestBed.tick();
+
+    const file = (path: string) => {
+      const file = new File(['sadržaj'], path.split('/').at(-1)!);
+      Object.defineProperty(file, 'webkitRelativePath', { value: path });
+      return file;
+    };
+    const folder = page.querySelector<HTMLInputElement>('#folder-zadatka')!;
+    Object.defineProperty(folder, 'files', {
+      value: [
+        file('Kalkulator/src/Main.java'),
+        file('Kalkulator/README.md'),
+        file('Kalkulator/.env'),
+      ],
+    });
+    folder.dispatchEvent(new Event('change'));
+    TestBed.tick();
+    expect(page.textContent).toContain('Kalkulator · 2 fajlova za objavu');
+    submit('#objava-zadatka');
+    const objava = http.expectOne('/api/zadaci/objavi');
+    expect(objava.request.headers.get('Authorization')).toBe('Bearer token');
+    expect(objava.request.headers.has('Content-Type')).toBe(false);
+    expect(objava.request.body.get('grupaId')).toBe('6');
+    expect(objava.request.body.get('naziv')).toBe('Kalkulator');
+    expect(objava.request.body.getAll('paths')).toEqual(['src/Main.java', 'README.md']);
+    expect(objava.request.body.getAll('files').map((file: File) => file.name)).toEqual([
+      'Main.java',
+      'README.md',
+    ]);
+    objava.flush({ detail: 'Zadatak je već preuzet.' }, { status: 409, statusText: 'Conflict' });
+    TestBed.tick();
+    expect(page.textContent).toContain('Zadatak je već preuzet.');
+    expect(page.textContent).toContain('Kalkulator · 2 fajlova za objavu');
+    submit('#objava-zadatka');
+    const link = `${repoPutanja}/tree/commit/Grupa-A/zadatak`;
+    http
+      .expectOne('/api/zadaci/objavi')
+      .flush({ naziv: 'Kalkulator', githubCommit: 'commit', repoPutanja: link });
+    TestBed.tick();
+    expect(page.querySelector(`a[href="${link}"]`)).toBeTruthy();
+
+    setField('mejlovi-studenata', 'Ana@example.com, ana@example.com\npetar@example.com');
+    submit('#upis-studenata');
+    const upis = http.expectOne('/api/prijave/grupa/6/spisak');
+    expect(upis.request.body).toEqual({ emailovi: ['ana@example.com', 'petar@example.com'] });
+    upis.flush([{ student: { id: 7, ime: 'Ana', prezime: 'Antić', email: 'ana@example.com' } }]);
+    TestBed.tick();
+    http.expectOne('/api/monitoring/termin/5').flush(napredak);
+    expect(page.textContent).toContain('Spisak grupe „Grupa A” je sačuvan.');
   });
 
   it('osvežava statuse u izabranom terminu i uklanja stare podatke pri promeni učionice', async () => {

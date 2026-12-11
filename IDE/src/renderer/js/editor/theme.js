@@ -1,6 +1,6 @@
 /**
  * ============================================================================
- *  theme.js — Monaco tema "VimKod Gruvbox"
+ *  theme.js — Monaco tema "RCode Gruvbox"
  * ============================================================================
  *  Monaco boji kod na osnovu TOKENA koje pravi njegov tokenizer (Monarch).
  *  Za Javu tokeni izgledaju ovako: 'keyword.public', 'keyword.int',
@@ -13,7 +13,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   const C = {
     bgHard: '1d2021', bg: '282828', bgSoft: '32302f', bg1: '3c3836', bg2: '504945', bg3: '665c54',
@@ -24,7 +24,7 @@
   const group = (words, style) => words.map((w) => ({ token: `keyword.${w}`, ...style }));
 
   VK.theme = {
-    name: 'vimkod-gruvbox',
+    name: 'rcode-gruvbox',
 
     register(monaco) {
       monaco.editor.defineTheme(this.name, {

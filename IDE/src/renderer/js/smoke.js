@@ -11,14 +11,14 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   const REQUIRED_API = [
     'getAppInfo', 'openFileDialog', 'openFolderDialog', 'saveFileAs', 'readDirectory', 'readFile', 'writeFile',
     'detectJava', 'checkJava', 'runJava', 'stopJava', 'sendStdin', 'closeStdin', 'onRunEvent', 'onMenuCommand',
     'setDirty', 'setVimState', 'reportSmoke',
     'examIdentity', 'examLogin', 'examLogout', 'examRequest', 'examPrepare',
-    'examSync', 'examPublish', 'examReview', 'examDownload',
+    'examSync', 'examNewSource', 'examPublish', 'examReview', 'examDownload',
     'startTerminal', 'writeTerminal', 'resizeTerminal', 'onTerminalEvent',
   ];
 
@@ -55,6 +55,21 @@
       await step('IPC: main proces odgovara', async () => {
         const i = await app.api.getAppInfo();
         return `Electron ${i.versions.electron}, Chromium ${i.versions.chrome}, Node ${i.versions.node}`;
+      });
+
+      if (info.isSmoke && info.demoStudent) await step('Podaci studenta i izbor grupe', () => {
+        const panel = VK.$('exam-panel');
+        const fields = [...panel.querySelectorAll('input[readonly]')];
+        if (panel.hidden || fields.map((field) => field.value).join('|') !== 'Ana|Jovanović|42|2024') {
+          throw new Error('Podaci sa studentskog naloga nisu popunjeni.');
+        }
+        const group = panel.querySelector('.exam-grid:last-child label:last-child select');
+        if (group?.value !== '' || group.options.length !== 3) {
+          throw new Error('Grupa mora biti ponuđena bez unapred izabrane vrednosti.');
+        }
+        group.value = '5';
+        group.dispatchEvent(new Event('change'));
+        if (app.exam.choice.grupaId !== 5) throw new Error('Ručni izbor grupe nije sačuvan.');
       });
 
       if (info.isSmoke) await step('Ugrađeni terminal', async () => {
@@ -114,14 +129,14 @@
           const result = window.JavaLinter.lintJava(model.getValue());
           app.monaco.editor.setModelMarkers(
             model,
-            'vimkod-smoke',
+            'rcode-smoke',
             result.diagnostics.map((d) => ({ ...d, severity: app.monaco.MarkerSeverity.Error })),
           );
-          const markers = app.monaco.editor.getModelMarkers({ owner: 'vimkod-smoke', resource: model.uri });
+          const markers = app.monaco.editor.getModelMarkers({ owner: 'rcode-smoke', resource: model.uri });
           if (markers.length !== 1) throw new Error(`očekivan 1 marker ("nedostaje ;"), dobijeno ${markers.length}`);
           return `greška pronađena i prikazana za ${result.durationMs.toFixed(1)} ms`;
         } finally {
-          app.monaco.editor.setModelMarkers(model, 'vimkod-smoke', []);
+          app.monaco.editor.setModelMarkers(model, 'rcode-smoke', []);
           model.dispose();
         }
       });
@@ -163,6 +178,41 @@
           return 'izlaz sadrži "Đorđe" i "čćžšđ"';
         });
       }
+
+      if (info.isSmoke && info.demoStudent) await step('Ispit: početak, čuvanje, istek i blokada pokretanja', async () => {
+        const view = app.exam;
+        await view.run(() => view.openTask());
+        if (!view.work || view.timer.hidden || !view.timer.textContent.startsWith('Do kraja ispita')) {
+          throw new Error('Rad ili tajmer se nisu pokrenuli.');
+        }
+        const doc = app.documents.active;
+        doc.model.setValue('class Main { /* izmena pred istek */ }');
+        await view.run(() => view.sync(false));
+        if (!view.syncLabel.textContent.includes('Radna kopija sačuvana na GitHub-u')) throw new Error('Radna kopija nije potvrđena.');
+        doc.model.setValue('class Main { /* konačna izmena */ }');
+        await VK.commands.execute('file.new');
+        const extra = app.documents.active;
+        extra.model.setValue('class NoviProgram { /* novi fajl */ }');
+        app.documents.activate(doc);
+        const id = view.work.rad.id;
+        view.work.krajTerminaMono = performance.now() - 1;
+        view.tick();
+        for (let attempt = 0; view.work && attempt < 200; attempt++) await new Promise((resolve) => setTimeout(resolve, 25));
+        const rad = await view.get('/rad/' + id);
+        if (rad.status !== 'PREDAT' || view.work || !view.timer.hidden || !view.isReadOnly(doc.path)) {
+          throw new Error('Istek nije zaključio rad i zaustavio tajmer.');
+        }
+        if (!(await app.api.readFile(doc.path)).includes('konačna izmena')) throw new Error('Poslednja izmena nije sačuvana.');
+        const archive = await app.api.examReview(id);
+        if (!(await app.api.readFile(VK.joinPath(archive, doc.name))).includes('konačna izmena')) {
+          throw new Error('Poslednja izmena nije stigla do predaje.');
+        }
+        if (!(await app.api.readFile(VK.joinPath(archive, extra.name))).includes('novi fajl')) {
+          throw new Error('Novi fajl nije stigao do predaje.');
+        }
+        const blocked = await app.api.runJava(doc.path).then(() => false, (error) => /samo dok je ispit u toku/.test(error.message));
+        if (!blocked) throw new Error('Predati rad se još može pokrenuti.');
+      });
 
       return { checks, finishedAt: new Date().toISOString() };
     },

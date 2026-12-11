@@ -23,7 +23,7 @@ public class RadnaKopija {
     private String revizija;
 
     @Lob
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "MEDIUMBLOB")
     private byte[] arhiva;
 
     public RadnaKopija(Rad rad, String revizija, byte[] arhiva) {

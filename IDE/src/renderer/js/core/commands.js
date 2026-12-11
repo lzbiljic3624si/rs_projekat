@@ -15,7 +15,7 @@
  */
 (function () {
   'use strict';
-  const VK = (window.VimKod = window.VimKod || {});
+  const VK = (window.RCode = window.RCode || {});
 
   const registry = new Map();
 
@@ -26,7 +26,7 @@
      *        palette: false = ne prikazuj u paleti komandi (F1)
      */
     register(id, command) {
-      if (registry.has(id)) console.warn(`[VimKod] komanda '${id}' je već registrovana — zamenjujem je.`);
+      if (registry.has(id)) console.warn(`[RCode] komanda '${id}' je već registrovana — zamenjujem je.`);
       registry.set(id, { id, palette: true, ...command });
     },
 
@@ -38,13 +38,13 @@
     async execute(id, ...args) {
       const command = registry.get(id);
       if (!command) {
-        console.warn(`[VimKod] nepoznata komanda: ${id}`);
+        console.warn(`[RCode] nepoznata komanda: ${id}`);
         return undefined;
       }
       try {
         return await command.run(...args);
       } catch (err) {
-        console.error(`[VimKod] komanda '${id}' nije uspela:`, err);
+        console.error(`[RCode] komanda '${id}' nije uspela:`, err);
         VK.toast(`${command.title}: ${VK.errorMessage(err)}`, 'error');
         return undefined;
       }

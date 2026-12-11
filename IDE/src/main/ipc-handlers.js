@@ -56,6 +56,7 @@ function registerIpcHandlers(deps) {
   // Poslednji folder iz dijaloga. Od Electron 43 dijalog bez defaultPath otvara
   // "Downloads", pa sami pamtimo gde je korisnik bio.
   let lastDirectory = appInfo.examplesDir;
+  let terminalDirectory;
 
   /** ipcMain.handle sa proverom pošiljaoca. Bačena greška stiže u renderer kao odbijen Promise. */
   const handle = (channel, fn, trusted = isTrustedSender) =>
@@ -113,6 +114,7 @@ function registerIpcHandlers(deps) {
       ],
     });
     if (result.canceled || !result.filePath) return null;
+    exam.assertCanWrite(result.filePath);
     workspace.allowFile(result.filePath);
     lastDirectory = path.dirname(result.filePath);
     await workspace.writeTextFile(result.filePath, content);
@@ -122,7 +124,7 @@ function registerIpcHandlers(deps) {
   // ---- Fajl sistem (samo unutar dozvoljenih putanja — vidi workspace.js) ---------
   handle('fs:read-directory', (dir) => workspace.listDirectory(dir));
   handle('fs:read-file', (file) => workspace.readTextFile(file));
-  handle('fs:write-file', (file, content) => workspace.writeTextFile(file, content));
+  handle('fs:write-file', (file, content) => workspace.writeTextFile(exam.assertCanWrite(workspace.assertAllowed(file)), content));
 
   const terminalSender = (event) => {
     const contents = getWindow()?.webContents;
@@ -131,11 +133,16 @@ function registerIpcHandlers(deps) {
   };
   handle('terminal:start', (cwd, cols, rows) => {
     const contents = getWindow().webContents;
-    terminal.start(workspace.assertAllowed(cwd ?? appInfo.examplesDir), cols, rows, (message) => {
+    const directory = exam.assertCanRun(workspace.assertAllowed(cwd ?? appInfo.examplesDir));
+    terminal.start(directory, cols, rows, (message) => {
       if (!contents.isDestroyed()) contents.send('terminal:event', message);
     });
+    terminalDirectory = directory;
   }, terminalSender);
-  handle('terminal:write', (data) => terminal.write(data), terminalSender);
+  handle('terminal:write', (data) => {
+    if (terminalDirectory) exam.assertCanRun(terminalDirectory);
+    terminal.write(data);
+  }, terminalSender);
   handle('terminal:resize', (cols, rows) => terminal.resize(cols, rows), terminalSender);
 
   handle('exam:identity', initialIdentity);
@@ -147,7 +154,15 @@ function registerIpcHandlers(deps) {
     lastDirectory = project.directory;
     return project;
   });
-  handle('exam:sync', (final) => exam.sync(final === true));
+  handle('exam:sync', (final, poIsteku) => {
+    if (final === true && terminalDirectory && exam.active && exam.contains(exam.active.directory, terminalDirectory)) {
+      terminal.dispose();
+      terminalDirectory = null;
+      getWindow()?.webContents.send('terminal:event', { exitCode: 0 });
+    }
+    return exam.sync(final === true, poIsteku === true);
+  });
+  handle('exam:new-source', () => exam.newSource());
   handle('exam:publish', async (naziv, grupaId) => {
     exam.verifyRole('PROFESOR');
     const result = await dialog.showOpenDialog(getWindow(), {
@@ -174,10 +189,10 @@ function registerIpcHandlers(deps) {
   // ---- Java -----------------------------------------------------------------------
   handle('java:detect', (refresh) => toolchain.detect({ refresh: !!refresh }));
 
-  handle('java:check', (file) => toolchain.check(workspace.assertAllowed(file)));
+  handle('java:check', (file) => toolchain.check(exam.assertCanRun(workspace.assertAllowed(file))));
 
   handle('java:run', (file) => {
-    const target = workspace.assertAllowed(file);
+    const target = exam.assertCanRun(workspace.assertAllowed(file));
     return toolchain.run(target, (event) => {
       // Događaji stižu dok program radi -> šaljemo ih prozoru (varijanta 3).
       const win = getWindow();
