@@ -25,6 +25,16 @@ public interface ZadatakRepository extends JpaRepository<Zadatak, Long> {
     @Query("SELECT z FROM Zadatak z WHERE z.grupa.id = :grupaId")
     Optional<Zadatak> pronadjiPoGrupi(@Param("grupaId") Long grupaId);
 
+    @Query("""
+            select z from Zadatak z join z.grupa g join g.termin t
+            where t.predmet.id = :predmetId and t.rok.id = :rokId
+              and (:grupaId is null or g.id = :grupaId)
+              and (:terminId is null or t.id = :terminId)
+            order by t.datum, t.vremePocetak, g.naziv, z.id
+            """)
+    List<Zadatak> zaPregled(@Param("predmetId") Long predmetId, @Param("rokId") Long rokId,
+                           @Param("grupaId") Long grupaId, @Param("terminId") Long terminId);
+
     boolean existsByGrupa_Id(Long grupaId);
     boolean existsByGrupa_Termin_Rok_IdAndGithubCommitIsNotNull(Long rokId);
     @Lock(LockModeType.PESSIMISTIC_WRITE)

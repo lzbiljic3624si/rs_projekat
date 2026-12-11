@@ -1,7 +1,6 @@
 package com.inzinjeri.rs_projekat.controllers;
 
 import com.inzinjeri.rs_projekat.controllers.request.OcenaRadaRequest;
-import com.inzinjeri.rs_projekat.controllers.request.IzmenaFajlaRequest;
 import com.inzinjeri.rs_projekat.services.GitHubService;
 import com.inzinjeri.rs_projekat.controllers.response.RadResponse;
 import com.inzinjeri.rs_projekat.controllers.response.StudentResponse;
@@ -184,13 +183,6 @@ public class RadController {
     public GitHubService.FileContent fajl(@PathVariable Long radId, @RequestParam String putanja,
             @RequestParam(defaultValue = "false") boolean radna, Authentication auth) {
         return radService.fajl(radId, putanja, radna, auth);
-    }
-
-    @PutMapping("/{radId}/fajl")
-    @PreAuthorize("@pristupService.profesorPredajePredmetRada(authentication, #radId)")
-    public java.util.Map<String, String> izmeniFajl(@PathVariable Long radId,
-            @Valid @RequestBody IzmenaFajlaRequest request, Authentication auth) {
-        return java.util.Map.of("githubCommit", radService.izmeniFajl(radId, request, auth));
     }
 
     @GetMapping("/{radId}/download")

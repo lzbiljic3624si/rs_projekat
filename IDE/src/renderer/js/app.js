@@ -72,6 +72,7 @@
     // Sve je dostupno i iz DevTools konzole (F12), za eksperimente na času:
     //   RCode.app.editor.getValue()   RCode.app.monaco.editor.getModelMarkers({})
     const app = { api, info, monaco, MonacoVim, editor, documents, lint, vim, panel, run, layout, presenter, tabs, explorer, statusbar };
+    VK.registerJavaLanguage(app);
     app.terminal = new VK.TerminalView({ api, panel, explorer });
     VK.app = app;
     app.exam = new VK.ExamView(app);

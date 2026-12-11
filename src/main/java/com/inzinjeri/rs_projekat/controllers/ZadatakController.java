@@ -36,6 +36,14 @@ public class ZadatakController {
 
     private final ZadatakService zadatakService;
 
+    @GetMapping("/predmet/{predmetId}")
+    @PreAuthorize("@pristupService.profesorPredajePredmet(authentication, #predmetId)")
+    public List<ZadatakResponse> zaPregled(@PathVariable Long predmetId, @RequestParam Long rokId,
+                                         @RequestParam(required = false) Long grupaId,
+                                         @RequestParam(required = false) Long terminId) {
+        return zadatakService.zaPregled(predmetId, rokId, grupaId, terminId);
+    }
+
     @PostMapping(value = "/objavi", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("@pristupService.profesorPredajePredmetGrupe(authentication, #grupaId)")
     @ResponseStatus(HttpStatus.CREATED)

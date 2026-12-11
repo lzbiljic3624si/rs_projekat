@@ -5,4 +5,5 @@ out/
 *.class
 .DS_Store
 Thumbs.db
+*.md
 # package-lock.json NAMERNO nije ovde: posle prve uspešne instalacije ga sačuvajte (studenti: npm ci)

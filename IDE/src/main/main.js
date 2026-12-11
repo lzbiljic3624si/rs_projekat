@@ -27,6 +27,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const { ExamPlatform } = require('./exam-platform');
 const { Workspace } = require('./workspace');
 const { JavaToolchain } = require('./java-toolchain');
+const { JavaLanguageServer } = require('./java-language-server');
 const { TerminalSession } = require('./terminal');
 const { registerIpcHandlers } = require('./ipc-handlers');
 const { buildMenuTemplate } = require('./menu');
@@ -52,6 +53,7 @@ if (demo) {
 
 const workspace = new Workspace();
 const toolchain = new JavaToolchain();
+const javaLanguage = new JavaLanguageServer({ toolchain });
 const terminal = new TerminalSession();
 const exam = new ExamPlatform({ workspace, dataPath: () => app.getPath('userData') });
 
@@ -92,7 +94,7 @@ function createWindow() {
   // loadFile učitava lokalni HTML preko file:// protokola.
   mainWindow.loadFile(RENDERER_HTML);
   mainWindow.webContents.on('did-finish-load', () => terminal.dispose());
-  mainWindow.webContents.on('render-process-gone', () => terminal.dispose());
+  mainWindow.webContents.on('render-process-gone', () => { terminal.dispose(); javaLanguage.dispose(); });
 
   // --- BEZBEDNOST: stranica ne sme da "odluta" na drugi sajt -------------------
   // Klik na link (npr. u hover-u Monaca) otvara sistemski pregledač, ne naš prozor.
@@ -150,6 +152,7 @@ registerIpcHandlers({
   workspace,
   toolchain,
   terminal,
+  javaLanguage,
   rendererFile: RENDERER_HTML,
   exam,
   appInfo: {
@@ -200,6 +203,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  javaLanguage.dispose();
   terminal.dispose();
   toolchain.dispose();
 });

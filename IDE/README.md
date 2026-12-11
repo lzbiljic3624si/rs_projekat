@@ -224,10 +224,19 @@ Testovi koji traže JDK se preskaču ako JDK nije instaliran.
 | javac/java ne nalaze fajl, a putanja sadrži č/ć/š | Na Windows-u sa engleskim jezikom sistema Java ne prima takve putanje. Premestite projekat npr. u `C:\vezbe\rcode`. |
 | `npm start` "visi" pri prvom pokretanju | Preuzima se Electron (~100 MB). Iza proksija podesite `HTTPS_PROXY`. |
 
+## Semantička Java dopuna
+
+Otvorite korenski folder Java projekta u RCode-u. Eclipse JDT LS indeksira klase i biblioteke. Predlozi dok kucate i na **Ctrl+Space** prikazuju dostupne metode, polja, generičke tipove i nasleđene članove. Pri izboru klase RCode može da doda import. Prvo indeksiranje može da potraje.
+
+- **F12** otvara deklaraciju, uključujući dostupni izvor Java biblioteke.
+- Prelazak mišem preko simbola prikazuje tip i dokumentaciju. Unos argumenta prikazuje potpis metode.
+- Desni klik na Java tip i **Prikaži hijerarhiju Java tipa** prikazuje neposredne nadtipove i podtipove u panelu **Izlaz**.
+
+RCode koristi JDT LS iz lokalne VS Code ekstenzije **Language Support for Java by Red Hat** ili iz foldera distribucije navedenog u **JDTLS_HOME**. Samostalna distribucija zahteva JDK koji ta verzija JDT LS-a podržava. Kada server nije dostupan, editor nudi lokalne Java predloge i šablone. Maven i Gradle se uvoze za obične otvorene projekte. U ispitnim kopijama Java server indeksira izvore i dostupne JAR fajlove iz foldera **lib** bez pokretanja uvoza build skripti.
+
 ## 10. Moguća poboljšanja i nove tehnologije
 
 - **Vite + ESM Monaco** (najnovija verzija): `import * as monaco from 'monaco-editor'`, workeri preko `?worker`, HMR. Ovo je prirodan "korak 2" kad pređete sa AMD-a.
-- **Pravi IntelliSense za Javu**: `monaco-languageclient` + Eclipse JDT Language Server preko LSP-a (dopuna koda, "idi na definiciju", refaktorisanje).
 - **Sopstveni protokol** (`protocol.handle('app', …)`) umesto `file://`, kao VS Code (`vscode-file://`), po bezbednosnoj preporuci Electrona.
 - **Kompajler kao servis**: mali `CompileServer.java` sa `javax.tools.JavaCompiler`. JVM ostaje pokrenut, pa javac proverava i dok se kuca, sa tačnim opsezima grešaka.
 - **Snippet-i i quick fix**: `monaco.languages.registerCompletionItemProvider` (`psvm`, `sout`) i `registerCodeActionProvider` (`Ctrl+.`). Oba su zadaci u VEZBE.md.

@@ -177,17 +177,6 @@ class GitHubServiceTest {
     }
 
     @Test
-    void staleEditorVersionDoesNotWriteAnything() {
-        repo(true);
-        head(HEAD);
-        folderAt(HEAD, ROOT, FOLDER);
-        recursive(FOLDER, false, entry("A.java", "blob", "100644", BLOB, 1));
-        assertEquals(409, assertThrows(GitHubException.class, () -> service.edit("owner/repo",
-                "Subject/Group/student", "A.java", "0".repeat(40), "new text")).getStatus());
-        assertTrue(calls.stream().noneMatch(c -> c.method.equals("POST")));
-    }
-
-    @Test
     void branchAdvancementInOtherFolderIsRetriedWithoutForce() {
         repo(true);
         head(HEAD);
@@ -240,22 +229,6 @@ class GitHubServiceTest {
     }
 
     @Test
-    void editCreatesCommitWithBaseFolderAndPreviousBlobGuard() {
-        repo(true);
-        head(HEAD);
-        folderAt(HEAD, ROOT, FOLDER);
-        recursive(FOLDER, false, entry("A.java", "blob", "100644", BLOB, 1));
-        expect("GET", "git/blobs/" + BLOB, 200, "{\"encoding\":\"base64\",\"size\":1,\"content\":\"eA==\"}");
-        writeObjects(HEAD, ROOT);
-        expect("PATCH", "git/refs/heads/main", 200, "{}");
-
-        assertEquals(NEXT, service.edit("owner/repo", "Subject/Group/student", "A.java", BLOB, "new text"));
-        Call folderTree = calls.stream().filter(c -> c.method.equals("POST") && c.path.endsWith("/git/trees")).findFirst().orElseThrow();
-        assertEquals(FOLDER, mapper.readTree(folderTree.body).get("base_tree").asString());
-        assertEquals("A.java", mapper.readTree(folderTree.body).get("tree").get(0).get("path").asString());
-    }
-
-    @Test
     void archiveContainsOnlyRelativeFilesOfSelectedFolder() throws Exception {
         repo(true);
         folderAt(HEAD, ROOT, FOLDER);
@@ -290,25 +263,6 @@ class GitHubServiceTest {
         repo(true);
         expect("GET", "git/ref/heads/main", 409, "{}");
         assertEquals(409, assertThrows(GitHubException.class, () -> service.verifyRepository("owner/repo")).getStatus());
-    }
-
-    @Test
-    void editCannotGrowWholeFolderBeyondDownloadLimit() {
-        repo(true);
-        head(HEAD);
-        folderAt(HEAD, ROOT, FOLDER);
-        int twoMiB = 2 * 1024 * 1024;
-        recursive(FOLDER, false, String.join(",",
-                entry("A.java", "blob", "100644", BLOB, 1),
-                entry("one.bin", "blob", "100644", BLOB, twoMiB),
-                entry("two.bin", "blob", "100644", BLOB, twoMiB),
-                entry("three.bin", "blob", "100644", BLOB, twoMiB),
-                entry("four.bin", "blob", "100644", BLOB, twoMiB),
-                entry("five.bin", "blob", "100644", BLOB, twoMiB - 1)));
-
-        assertEquals(413, assertThrows(GitHubException.class,
-                () -> service.edit("owner/repo", "Subject/Group/student", "A.java", BLOB, "xx")).getStatus());
-        assertTrue(calls.stream().noneMatch(c -> c.method.equals("POST")));
     }
 
     @Test

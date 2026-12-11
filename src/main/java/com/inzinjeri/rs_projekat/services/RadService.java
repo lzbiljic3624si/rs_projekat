@@ -5,7 +5,6 @@ import com.inzinjeri.rs_projekat.exceptions.ConflictException;
 import com.inzinjeri.rs_projekat.exceptions.ForbiddenException;
 import com.inzinjeri.rs_projekat.exceptions.ResourceNotFoundException;
 import com.inzinjeri.rs_projekat.controllers.request.OcenaRadaRequest;
-import com.inzinjeri.rs_projekat.controllers.request.IzmenaFajlaRequest;
 import com.inzinjeri.rs_projekat.controllers.response.RadResponse;
 import com.inzinjeri.rs_projekat.model.Rad;
 import com.inzinjeri.rs_projekat.model.StatusRada;
@@ -397,18 +396,6 @@ public class RadService {
         Rad rad = byId(id, auth);
         String commit = commitZaCitanje(rad, radna);
         return github.archive(rad.getGithubRepo(), commit, rad.getGithubFolder());
-    }
-
-    @Transactional
-    public String izmeniFajl(Long id, IzmenaFajlaRequest request, Authentication auth) {
-        if (auth.getAuthorities().stream().noneMatch(a -> "ROLE_PROFESOR".equals(a.getAuthority()))) {
-            throw new ForbiddenException("Samo profesor moze da menja fajlove rada");
-        }
-        Rad rad = radZaIzmenu(id);
-        proveriPristupRadu(rad, auth);
-        proveriGitHubPredaju(rad);
-        return github.edit(rad.getGithubRepo(), rad.getGithubFolder(), GitHubFiles.path(request.getPutanja()),
-                request.getPrethodniSha(), request.getTekst());
     }
 
     private String commitZaCitanje(Rad rad, boolean radna) {

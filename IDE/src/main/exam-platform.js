@@ -15,9 +15,9 @@ const TOTAL_LIMIT = 10 * 1024 * 1024;
 const FILE_COUNT = 200;
 const IGNORED = new Set(['.git', '.idea', '.vscode', '.gradle', 'node_modules', 'target', 'out', 'build', 'dist']);
 const OPERATIONS = {
-  GET: /^\/(?:studenti(?:\/me)?|prijave\/(?:moje|grupa\/\d+)|predmet\/all|predaje-predmet\/moji|rokovi|termini|grupe|ucionice|zadaci\/grupa\/\d+|rad\/(?:moj|\d+|predmet\/\d+)|komentar\/rad\/\d+)$/,
-  POST: /^\/(?:prijave\/grupa\/\d+(?:\/spisak)?|rad\/\d+\/(?:zapocni|oceni)|komentar\/rad\/\d+)$/,
-  PUT: /^\/rad\/edit\/\d+$/,
+  GET: /^\/(?:studenti(?:\/me)?|prijave\/(?:moje|grupa\/\d+)|predmet\/all|predaje-predmet\/moji|rokovi|termini|grupe|ucionice|zadaci\/(?:grupa|predmet)\/\d+|rad\/(?:moj|\d+|predmet\/\d+)|komentar\/rad\/\d+)$/,
+  POST: /^\/(?:prijave\/grupa\/\d+(?:\/spisak)?|rad\/\d+\/zapocni|komentar\/rad\/\d+)$/,
+  DELETE: /^\/komentar\/[1-9]\d*$/,
 };
 
 function projectPath(value) {
@@ -203,6 +203,7 @@ class ExamPlatform {
         !OPERATIONS[method].test(route.split('?')[0]) || route.includes('#') || route.length > 600) {
       throw new Error('Nepodržan zahtev platforme.');
     }
+    if (method === 'DELETE') this.verifyRole('PROFESOR');
     const response = await this.api(route, { method, body });
     return response.status === 204 ? null : response.json();
   }
@@ -221,8 +222,8 @@ class ExamPlatform {
         || this.active.finalizing || performance.now() >= this.active.deadline)) {
       throw new Error('Pokretanje ispitnog rada je dozvoljeno samo dok je ispit u toku.');
     }
-    if (this.session?.uloga !== 'PROFESOR' && this.contains(path.join(this.dataPath(), 'pregledi'), target)) {
-      throw new Error('Predati rad je dostupan za pregled.');
+    if (this.contains(path.join(this.dataPath(), 'pregledi'), target)) {
+      throw new Error('Ova kopija je dostupna samo za pregled.');
     }
     return target;
   }
@@ -346,12 +347,13 @@ class ExamPlatform {
     return response.json();
   }
 
-  async review(radId) {
+  async review(itemId, task) {
     if (!this.session) throw new Error('Prvo se prijavite.');
-    const response = await this.api('/rad/' + id(radId) + '/download');
+    if (task) this.verifyRole('PROFESOR');
+    const response = await this.api((task ? '/zadaci/' : '/rad/') + id(itemId) + '/download');
     const root = path.join(this.dataPath(), 'pregledi');
     await fs.mkdir(root, { recursive: true });
-    const directory = await fs.mkdtemp(path.join(root, 'rad-' + radId + '-'));
+    const directory = await fs.mkdtemp(path.join(root, (task ? 'zadatak-' : 'rad-') + itemId + '-'));
     await unpack(await response.arrayBuffer(), directory);
     this.workspace.allowDirectory(directory);
     return directory;

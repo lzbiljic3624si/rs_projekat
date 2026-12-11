@@ -21,6 +21,52 @@ const { Workspace } = require('../src/main/workspace');
 const revisionHeader = 'X-Radna-Revizija';
 const zip = (text) => zipSync({ 'src/Main.java': strToU8(text), 'resources/data.bin': Uint8Array.of(0, 255) });
 
+test('professor can open filtered assignments and manage comments on read-only submissions', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rcode-review-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const workspace = new Workspace();
+  const comment = { komentar: 'Proveri uslov', putanjaFajla: 'src/Main.java', brojLinije: 1 };
+  const savedComment = { id: 19, ...comment };
+  let role = 'PROFESOR';
+  const fetcher = async (address, request) => {
+    const url = new URL(address);
+    if (url.pathname === '/api/auth/login') return Response.json({ token: 'test-token', uloga: role });
+    assert.equal(request.headers.Authorization, 'Bearer test-token');
+    switch (url.pathname) {
+      case '/api/zadaci/predmet/4':
+        assert.deepEqual(Object.fromEntries(url.searchParams), { rokId: '1', grupaId: '3' });
+        return Response.json([{ id: 5 }]);
+      case '/api/zadaci/5/download': return new Response(zip('// starter'));
+      case '/api/rad/8/download': return new Response(zip('// submitted'));
+      case '/api/komentar/rad/8':
+        assert.equal(request.method, 'POST');
+        assert.deepEqual(JSON.parse(request.body), comment);
+        return Response.json(savedComment, { status: 201 });
+      case '/api/komentar/19':
+        assert.equal(request.method, 'DELETE');
+        assert.equal(role, 'PROFESOR');
+        return new Response(null, { status: 204 });
+      default: throw new Error('Unexpected route: ' + url.pathname);
+    }
+  };
+  const exam = new ExamPlatform({ workspace, dataPath: () => root, fetcher });
+  assert.equal((await exam.login('profesor@example.com', 'password')).uloga, 'PROFESOR');
+  assert.deepEqual(await exam.request('GET', '/zadaci/predmet/4?rokId=1&grupaId=3'), [{ id: 5 }]);
+  const starter = path.join(await exam.review(5, true), 'src', 'Main.java');
+  const work = path.join(await exam.review(8), 'src', 'Main.java');
+  assert.equal(await workspace.readTextFile(starter), '// starter');
+  assert.equal(await workspace.readTextFile(work), '// submitted');
+  assert.throws(() => exam.assertCanWrite(work), /samo za čitanje/);
+  assert.throws(() => exam.assertCanRun(work), /samo za pregled/);
+  await assert.rejects(exam.request('PUT', '/rad/8/fajl', { tekst: '// changed' }), /Nepodržan zahtev/);
+  assert.deepEqual(await exam.request('POST', '/komentar/rad/8', comment), savedComment);
+  assert.equal(await exam.request('DELETE', '/komentar/19'), null);
+  assert.equal(await workspace.readTextFile(work), '// submitted');
+  role = 'STUDENT';
+  await exam.login('student@example.com', 'password');
+  await assert.rejects(exam.request('DELETE', '/komentar/19'), /odgovarajuća prijava/);
+});
+
 test('local edits survive a failed upload and restart; remote recovery becomes the active copy', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vimkod-exam-test-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

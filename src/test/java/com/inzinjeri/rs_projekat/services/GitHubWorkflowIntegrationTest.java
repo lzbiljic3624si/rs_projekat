@@ -1,6 +1,5 @@
 package com.inzinjeri.rs_projekat.services;
 
-import com.inzinjeri.rs_projekat.controllers.request.IzmenaFajlaRequest;
 import com.inzinjeri.rs_projekat.model.*;
 import com.inzinjeri.rs_projekat.repositories.RadRepository;
 import com.inzinjeri.rs_projekat.repositories.ZadatakRepository;
@@ -36,7 +35,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 @DataJpaTest(properties = "spring.datasource.url=jdbc:h2:mem:github_workflow;MODE=MySQL;DB_CLOSE_DELAY=-1")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({RadService.class, RadnaKopijaService.class, ZadatakService.class, GitHubWorkflowIntegrationTest.TestConfig.class})
+@Import({RadService.class, RadnaKopijaService.class, ZadatakService.class,
+        KomentarService.class, PristupService.class, GitHubWorkflowIntegrationTest.TestConfig.class})
 class GitHubWorkflowIntegrationTest {
     private static final String REPO = "owner/rok";
     private static final String STARTER = "Jun-2031/Programiranje/Grupa1/zadatak";
@@ -44,11 +44,11 @@ class GitHubWorkflowIntegrationTest {
     private static final Snapshot EMPTY = new Snapshot(sha("0"), sha("a"), null, null, null, null, null);
     private static final Snapshot SOURCE = new Snapshot(sha("1"), sha("b"), sha("04"), sha("07"), sha("10"), sha("20"), "Pocetni zadatak");
     private static final Snapshot SUBMITTED = new Snapshot(sha("2"), sha("c"), sha("05"), sha("08"), sha("11"), sha("21"), "Studentsko resenje");
-    private static final Snapshot EDITED = new Snapshot(sha("3"), sha("d"), sha("06"), sha("09"), sha("12"), sha("22"), "Profesorska izmena");
 
     @Autowired EntityManager em;
     @Autowired ZadatakService zadaci;
     @Autowired RadService radovi;
+    @Autowired KomentarService komentari;
     @Autowired ZadatakRepository zadatakRepository;
     @Autowired RadRepository radRepository;
     @Autowired FakeGitHub fake;
@@ -66,7 +66,7 @@ class GitHubWorkflowIntegrationTest {
     }
 
     @Test
-    void objavaPreuzimanjePredajaIProfesorskaIzmenaCuvaObaOriginalnaSnapshota() throws Exception {
+    void objavaPreuzimanjePredajaIKomentarCuvajuOriginalneSnapshotove() throws Exception {
         Grupa grupa = pripremiGrupuIPrijavu();
         Authentication profesor = auth("prof@raf.rs", "PROFESOR");
         Authentication student = auth("pera@raf.rs", "STUDENT");
@@ -92,21 +92,18 @@ class GitHubWorkflowIntegrationTest {
         assertEquals(SOLUTION, predat.getGithubFolder());
         assertEquals("https://github.com/owner/rok/tree/" + SUBMITTED.commit() + "/" + SOLUTION, predat.getRepoPutanjaResenja());
 
-        read(SUBMITTED);
-        GitHubService.FileContent zaIzmenu = radovi.fajl(radId, "A.txt", false, profesor);
-        assertArrayEquals(bytes(SUBMITTED.text()), zaIzmenu.content());
-        IzmenaFajlaRequest request = new IzmenaFajlaRequest();
-        request.setPutanja("A.txt"); request.setPrethodniSha(zaIzmenu.sha()); request.setTekst(EDITED.text());
-        edit();
-        assertEquals(EDITED.commit(), radovi.izmeniFajl(radId, request, profesor));
-        em.flush(); em.clear();
+        Long predmetId = grupa.getTermin().getPredmet().getId();
+        Long rokId = grupa.getTermin().getRok().getId();
+        assertEquals(List.of(zadatakId), zadaci.zaPregled(predmetId, rokId, grupa.getId(), null)
+                .stream().map(zadatak -> zadatak.getId()).toList());
+        assertTrue(zadaci.zaPregled(predmetId, rokId + 1, null, null).isEmpty());
+        assertTrue(zadaci.zaPregled(predmetId, rokId, grupa.getId() + 1, null).isEmpty());
 
         read(SUBMITTED);
         assertArrayEquals(bytes(SUBMITTED.text()), radovi.fajl(radId, "A.txt", false, profesor).content());
-        repo(); head(EDITED.commit()); read(EDITED);
-        GitHubService.FileContent radna = radovi.fajl(radId, "A.txt", true, profesor);
-        assertArrayEquals(bytes(EDITED.text()), radna.content());
-        assertEquals(EDITED.commit(), radna.commit());
+        komentari.dodaj(radId, "Proveri uslov", "A.txt", 1, profesor);
+        em.flush(); em.clear();
+        assertEquals("Proveri uslov", komentari.zaRad(radId, student).getFirst().getKomentar());
 
         read(SOURCE);
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(zadaci.arhiva(zadatakId, profesor)))) {
@@ -126,11 +123,11 @@ class GitHubWorkflowIntegrationTest {
         assertEquals(SUBMITTED.commit(), sacuvan.getGithubCommit());
         assertEquals(SOURCE.commit(), sacuvan.getIzvorniCommit());
         assertEquals(SOURCE.commit(), zadatakRepository.findById(zadatakId).orElseThrow().getGithubCommit());
-        assertEquals(List.of(SOURCE.text(), SUBMITTED.text(), EDITED.text()), fake.calls.stream()
+        assertEquals(List.of(SOURCE.text(), SUBMITTED.text()), fake.calls.stream()
                 .filter(c -> c.method().equals("POST") && c.path().endsWith("/git/blobs"))
                 .map(c -> new String(Base64.getDecoder().decode(fake.mapper.readTree(c.body()).get("content").asString()), StandardCharsets.UTF_8))
                 .toList());
-        assertEquals(List.of(STARTER, SOLUTION, SOLUTION), fake.calls.stream()
+        assertEquals(List.of(STARTER, SOLUTION), fake.calls.stream()
                 .filter(c -> c.method().equals("POST") && c.path().endsWith("/git/trees"))
                 .map(c -> fake.mapper.readTree(c.body())).filter(body -> body.has("base_tree")
                         && !body.get("base_tree").asString().equals(SUBMITTED.folder()))
@@ -162,13 +159,6 @@ class GitHubWorkflowIntegrationTest {
         fake.expect("POST", "/git/blobs", Map.of("sha", next.blob()));
         fake.expect("POST", "/git/trees", Map.of("sha", next.folder()));
         finishWrite(next);
-    }
-
-    private void edit() {
-        repo(); head(SUBMITTED.commit()); commit(SUBMITTED); folderPath(SUBMITTED); files(SUBMITTED); blob(SUBMITTED);
-        fake.expect("POST", "/git/blobs", Map.of("sha", EDITED.blob()));
-        fake.expect("POST", "/git/trees", Map.of("sha", EDITED.folder()));
-        finishWrite(EDITED);
     }
 
     private void finishWrite(Snapshot next) {

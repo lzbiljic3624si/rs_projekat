@@ -27,6 +27,8 @@
 
   const studentName = (student) => [student.ime, student.prezime, student.brIndeksa].filter(Boolean).join(' ');
   const termName = (term) => [term.datum, term.vremePocetka?.slice(0, 5), term.ucionica?.naziv].filter(Boolean).join(' · ');
+  const groupName = (group) => [group.naziv, termName(group.termin)].filter(Boolean).join(' · ');
+  const submitted = (work) => work.status === 'PREDAT' || work.status === 'OCENJEN';
 
   VK.ExamView = class ExamView {
     constructor({ api, documents, editor, explorer, layout, monaco, run: runner }) {
@@ -40,6 +42,7 @@
       this.examRoots = new Set();
       this.readOnlyRoots = new Set();
       this.decorations = editor.createDecorationsCollection();
+      this.commentable = editor.createContextKey('rcodeCanComment', false);
       this.identity = {};
       api.examIdentity().then((identity) => {
         this.identity = identity;
@@ -48,9 +51,9 @@
       }).catch(() => {});
       const activate = () => {
         const doc = this.documents.active;
-        this.editor.updateOptions({ readOnly: this.isReadOnly(doc?.path) });
+        if (this.inlineComment?.model !== doc?.model) this.closeCommentLine();
+        this.updateEditorReadOnly();
         this.markLines();
-        this.updateCommentTarget();
       };
       for (const event of ['activated', 'renamed']) documents.on(event, activate);
       const localSave = VK.debounce(() => {
@@ -65,7 +68,18 @@
         }
         if (doc === documents.active) mark();
       });
-      editor.onDidChangeCursorPosition(() => this.updateCommentTarget());
+      editor.onMouseDown(({ event, target }) => {
+        if (event.leftButton && target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS) {
+          this.showCommentLine(target.position?.lineNumber);
+        }
+      });
+      editor.addAction({
+        id: 'rcode.commentLine',
+        label: 'Komentariši ovaj red',
+        precondition: 'rcodeCanComment',
+        contextMenuGroupId: 'navigation',
+        run: () => this.showCommentLine(editor.getPosition()?.lineNumber),
+      });
       $('exam-close').addEventListener('click', () => this.toggle(false));
       setInterval(() => this.tick(), 1000);
       setInterval(() => this.autosave(), AUTOSAVE_MS);
@@ -158,6 +172,10 @@
       this.subjects = teacher ? subjects.map(({ predmet }) => predmet) : subjects;
       if (teacher) {
         [this.rooms, this.students] = data;
+        if (!this.subjects.some((subject) => subject.id === this.choice.predmetId)) {
+          this.choice = { predmetId: this.subjects.length === 1 ? this.subjects[0].id : undefined };
+          this.roster = null;
+        }
       } else {
         const [registrations, works] = data;
         this.works = works;
@@ -165,25 +183,33 @@
           const { termin } = registrations[0].grupa;
           this.choice = { predmetId: termin.predmet.id, rokId: termin.rok.id, terminId: termin.id };
         }
-        await this.loadSchedule();
       }
+      await this.loadSchedule();
+      if (teacher) await this.loadTeacherReview();
     }
 
     async loadSchedule() {
-      const { predmetId, rokId, terminId } = this.choice;
+      const { predmetId, rokId } = this.choice;
       this.terms = predmetId && rokId ? await this.get('/termini?predmetId=' + predmetId + '&rokId=' + rokId) : [];
-      this.groups = terminId ? await this.get('/grupe?terminId=' + terminId) : [];
+      if (!this.terms.some((term) => term.id === this.choice.terminId)) delete this.choice.terminId;
+      const { terminId } = this.choice;
+      const terms = terminId ? this.terms.filter((term) => term.id === terminId)
+        : this.account.uloga === 'PROFESOR' ? this.terms : [];
+      this.groups = (await Promise.all(terms.map((term) => this.get('/grupe?terminId=' + term.id)))).flat();
+      if (!this.groups.some((group) => group.id === this.choice.grupaId)) delete this.choice.grupaId;
     }
 
     schedule() {
+      const teacher = this.account.uloga === 'PROFESOR';
       const controls = [
         ['Predmet', 'predmetId', this.subjects || [], (s) => s.naziv],
         ['Ispitni rok', 'rokId', this.periods || [], (s) => s.naziv + ' · ' + s.skolskaGodina],
-        ['Termin', 'terminId', this.terms || [], termName],
-        ['Grupa', 'grupaId', this.groups || [], (s) => s.naziv],
+        ['Termin', 'terminId', this.terms || [], termName, teacher ? 'Svi termini' : 'Izaberite termin'],
+        ['Grupa', 'grupaId', this.groups || [], teacher && !this.choice.terminId ? groupName : (s) => s.naziv,
+          teacher ? 'Sve grupe' : 'Izaberite grupu'],
       ];
-      return el('div', { class: 'exam-grid' }, controls.map(([label, key, items, name], index) => {
-        const input = select(items, name, this.choice[key], key === 'grupaId' ? 'Izaberite grupu' : undefined);
+      return el('div', { class: 'exam-grid' }, controls.map(([label, key, items, name, caption], index) => {
+        const input = select(items, name, this.choice[key], caption);
         input.disabled = Boolean(this.work);
         input.addEventListener('change', () => this.run(async () => {
           this.choice[key] = Number(input.value) || undefined;
@@ -192,8 +218,12 @@
           }
           this.roster = null;
           this.results = null;
+          this.assignments = null;
+          if (key === 'predmetId' || key === 'rokId') this.terms = [];
+          if (key !== 'grupaId') this.groups = [];
           this.render();
-          await this.loadSchedule();
+          if (key !== 'grupaId') await this.loadSchedule();
+          if (teacher) await this.loadTeacherReview();
           this.render();
         }));
         return field(label, input);
@@ -209,16 +239,17 @@
       }
       who.textContent = this.account.email;
       const teacher = this.account.uloga === 'PROFESOR';
+      $('exam-title').textContent = teacher ? 'Pregled ispita' : 'Ispit';
       this.body.replaceChildren(
         el('div', { class: 'exam-actions' }, [
           this.button('Osveži podatke', async () => { await this.loadHome(); this.render(); }),
           this.button('Odjavi se', () => this.logout()),
         ]),
+        ...(this.review ? [this.reviewSection()] : []),
         ...(teacher ? [] : [this.section('Podaci za polaganje', [this.studentFields(), this.schedule()])]),
         ...(!teacher && this.work ? [this.activeWork()] : []),
         ...(teacher ? [this.schedule()] : []),
         ...(teacher ? this.teacherTools() : this.studentTools()),
-        ...(this.review ? [this.reviewSection()] : []),
       );
     }
 
@@ -230,6 +261,7 @@
         throw new Error('Sa?uvajte izmene pre odjave.');
       }
       await this.api.examLogout();
+      this.closeCommentLine();
       for (const doc of tabs) this.documents.close(doc);
       const root = this.explorer.root?.path;
       if ([...this.examRoots].some((directory) => VK.samePath(directory, root)) || withinExam(root)) {
@@ -244,8 +276,9 @@
       this.works = [];
       this.choice = {};
       this.filters = {};
-      this.subjects = this.periods = this.terms = this.groups = this.roster = this.results = null;
-      this.editor.updateOptions({ readOnly: false });
+      this.subjects = this.periods = this.terms = this.groups = this.roster = this.results = this.assignments = null;
+      $('exam-title').textContent = 'Ispit';
+      this.updateEditorReadOnly();
       this.tick();
       this.markLines();
       this.render();
@@ -267,17 +300,17 @@
 
     studentTools() {
       const group = this.choice.grupaId;
-      const submitted = (this.works || []).filter((work) => work.status !== 'PREUZET');
+      const submissions = (this.works || []).filter(submitted);
       const pending = (this.works || []).some((work) => work.status === 'PREUZET' && work.zadatak.grupa.id === group);
       const buttons = this.work ? null : !group
         ? el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za polaganje.' })
-        : submitted.some((work) => work.zadatak.grupa.id === group)
+        : submissions.some((work) => work.zadatak.grupa.id === group)
           ? el('p', { class: 'exam-detail', text: 'Rad za ovu grupu je predat.' })
           : this.button(pending ? 'Nastavi ispit' : 'Započni ispit', () => this.openTask(), true);
       return [
         buttons,
-        this.section('Moje predaje', submitted.length
-          ? submitted.map((rad) => this.workRow(rad))
+        this.section('Moje predaje', submissions.length
+          ? submissions.map((rad) => this.workRow(rad))
           : [el('p', { class: 'exam-detail', text: 'Još nema predatih radova.' })]),
       ];
     }
@@ -341,6 +374,11 @@
       return [...this.readOnlyRoots].some((root) => Boolean(relative(root, file)));
     }
 
+    updateEditorReadOnly() {
+      const doc = this.documents.active;
+      this.editor.updateOptions({ readOnly: Boolean(doc?.readOnly) || this.isReadOnly(doc?.path) });
+    }
+
     async openFolder(directory, name) {
       this.examRoots.add(directory);
       await this.explorer.setRoot(directory, name);
@@ -362,7 +400,7 @@
         if (java) await this.documents.open(java);
       }
       this.layout.toggleSidebar(true);
-      this.editor.updateOptions({ readOnly: this.isReadOnly(this.documents.active?.path) });
+      this.updateEditorReadOnly();
       this.markLines();
     }
 
@@ -429,7 +467,7 @@
       const examMs = this.remaining(this.work.krajTerminaMono);
       if (examMs <= 0 || this.finalRequested) {
         if (relative(this.work.directory, this.runner?.runDoc?.path)) this.runner.stop();
-        this.editor.updateOptions({ readOnly: this.isReadOnly(this.documents.active?.path) });
+        this.updateEditorReadOnly();
         const auto = examMs <= 0 && (this.work.nextFinalAttempt === undefined ||
           (this.remaining(this.work.krajPredajeMono) > 0 && performance.now() >= this.work.nextFinalAttempt));
         if (!this.busy && (this.finalRequested || auto)) {
@@ -441,7 +479,7 @@
               await this.sync(true, poIsteku);
             } finally {
               this.finalRequested = false;
-              this.editor.updateOptions({ readOnly: this.isReadOnly(this.documents.active?.path) });
+              this.updateEditorReadOnly();
             }
           });
         }
@@ -455,7 +493,7 @@
     }
 
     teacherTools() {
-      const { grupaId, predmetId } = this.choice;
+      const { grupaId, predmetId, rokId } = this.choice;
       const roster = this.section('Zadatak i spisak studenata', grupaId ? [
         this.publishForm(grupaId),
         this.rosterForm(grupaId),
@@ -464,25 +502,47 @@
           ? this.roster.map(({ student }) => el('li', { text: studentName(student) + ' · ' + student.email }))
           : [el('li', { text: 'Spisak je prazan.' })]),
       ] : [el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za objavu i unos spiska.' })]);
-      const results = this.section('Rešenja', predmetId ? [
+      const worksByTask = Map.groupBy(this.results || [], (rad) => rad.zadatak.id);
+      const results = this.section('Zadaci i predati radovi', predmetId && rokId ? [
         el('div', { class: 'exam-grid' }, [
           this.filter('Učionica', 'ucionicaId', this.rooms || [], (room) => room.naziv),
           this.filter('Student', 'studentId', this.students || [], studentName),
         ]),
-        el('div', { class: 'exam-actions' }, [
-          this.button('Prikaži rešenja', async () => {
-            this.results = (await this.get('/rad/predmet/' + predmetId + '?' + new URLSearchParams(this.solutionFilters())))
-              .filter((result) => result.status !== 'PREUZET');
-            this.render();
-          }),
-          this.button('Preuzmi ZIP', async () => {
-            if (await this.api.examDownload(predmetId, this.solutionFilters())) this.message('ZIP arhiva je sačuvana.');
-          }),
-        ]),
-        ...(this.results?.map((rad) => this.workRow(rad)) || []),
-        this.results?.length === 0 && el('p', { class: 'exam-detail', text: 'Nema predatih ili ocenjenih radova za izabrane filtere.' }),
-      ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet za pregled i preuzimanje rešenja.' })]);
-      return [roster, results];
+        this.results?.length > 0 && this.button('Preuzmi ZIP radova', async () => {
+          if (await this.api.examDownload(predmetId, this.solutionFilters())) this.message('ZIP arhiva je sačuvana.');
+        }),
+        ...(this.assignments || []).map((task) => {
+          const works = worksByTask.get(task.id) || [];
+          return el('div', { class: 'exam-section' }, [
+            el('div', { class: 'exam-row' }, [
+              el('span', {}, [
+                el('strong', { text: task.naziv }),
+                el('small', { text: groupName(task.grupa) }),
+              ]),
+              task.githubCommit && this.button('Otvori zadatak', () => this.openAssignment(task)),
+            ]),
+            ...works.map((rad) => this.workRow(rad)),
+            !works.length && el('p', { class: 'exam-detail', text: 'Nema predatih radova za izabrane filtere.' }),
+          ]);
+        }),
+        this.assignments?.length === 0 && el('p', { class: 'exam-detail', text: 'Nema zadataka za izabrane filtere.' }),
+      ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet i ispitni rok.' })]);
+      return [results, roster];
+    }
+
+    async loadTeacherReview() {
+      const { predmetId, rokId, grupaId, terminId } = this.choice;
+      this.assignments = this.results = null;
+      if (!predmetId || !rokId) return;
+      const query = new URLSearchParams({ rokId });
+      if (grupaId) query.set('grupaId', grupaId);
+      if (terminId) query.set('terminId', terminId);
+      const [tasks, works] = await Promise.all([
+        this.get('/zadaci/predmet/' + predmetId + '?' + query),
+        this.get('/rad/predmet/' + predmetId + '?' + new URLSearchParams(this.solutionFilters())),
+      ]);
+      this.assignments = tasks;
+      this.results = works.filter(submitted);
     }
 
     solutionFilters() {
@@ -492,11 +552,13 @@
 
     filter(label, key, items, name) {
       const input = select(items, name, this.filters[key], 'Svi');
-      input.addEventListener('change', () => {
+      input.addEventListener('change', () => this.run(async () => {
         this.filters[key] = Number(input.value) || undefined;
         this.results = null;
         this.render();
-      });
+        await this.loadTeacherReview();
+        this.render();
+      }));
       return field(label, input);
     }
 
@@ -506,7 +568,11 @@
         event.preventDefault();
         this.run(async () => {
           const result = await this.api.examPublish(input.value.trim(), grupaId);
-          if (result) this.message('Zadatak je objavljen: ' + result.naziv);
+          if (result) {
+            await this.loadTeacherReview();
+            this.render();
+            this.message('Zadatak je objavljen: ' + result.naziv);
+          }
         });
       } }, [field('Naziv zadatka', input), el('button', { class: 'exam-button', type: 'submit', text: 'Izaberi folder i objavi' })]);
     }
@@ -537,8 +603,13 @@
           el('strong', { text: teacher ? studentName(rad.student) : rad.zadatak.naziv }),
           el('small', { text: statusNames[rad.status] + (rad.poeni == null ? '' : ' · ' + rad.poeni + ' poena') }),
         ]),
-        this.button('Otvori', () => this.openReview(rad)),
+        this.button(teacher ? 'Otvori rad' : 'Otvori', () => this.openReview(rad)),
       ]);
+    }
+
+    async openAssignment(task) {
+      const directory = await this.api.examReview(task.id, true);
+      await this.showReview({ task, directory }, task.naziv);
     }
 
     async openReview(rad) {
@@ -547,85 +618,169 @@
         this.get('/komentar/rad/' + rad.id),
         this.api.examReview(rad.id),
       ]);
-      this.review = { rad: fresh, comments, directory };
-      this.readOnlyRoots.add(directory);
-      await this.openFolder(directory, fresh.zadatak.naziv + ' · ' + studentName(fresh.student));
+      await this.showReview({ rad: fresh, comments, directory }, fresh.zadatak.naziv + ' · ' + studentName(fresh.student));
+    }
+
+    async showReview(review, label) {
+      this.closeCommentLine();
+      this.review = review;
+      this.readOnlyRoots.add(review.directory);
+      await this.openFolder(review.directory, label);
       this.render();
+      this.body.scrollTop = 0;
     }
 
     reviewSection() {
-      const { rad, comments, directory } = this.review;
+      const { rad, task } = this.review;
+      if (task) return this.section('Početni zadatak', [
+        el('p', { class: 'exam-detail', text: task.naziv + ' · ' + groupName(task.grupa) + ' · Samo za čitanje' }),
+      ]);
       const teacher = this.account.uloga === 'PROFESOR';
       return this.section('Pregled rada', [
-        el('p', { class: 'exam-detail', text: studentName(rad.student) + ' · ' + (rad.poeni == null ? 'Bez ocene' : rad.poeni + ' poena') }),
-        ...comments.map((comment) => el('div', { class: 'exam-comment' }, [
-          this.button(comment.putanjaFajla + ':' + comment.brojLinije, async () => {
-            await this.documents.open(VK.joinPath(directory, comment.putanjaFajla));
-            this.editor.setPosition({ lineNumber: comment.brojLinije, column: 1 });
-            this.editor.revealLineInCenter(comment.brojLinije);
-            this.editor.focus();
-          }),
-          el('p', { text: comment.komentar }),
-        ])),
-        !comments.length && el('p', { class: 'exam-detail', text: 'Još nema komentara.' }),
-        teacher && this.commentForm(rad.id),
-        teacher && this.scoreForm(rad),
+        el('p', { class: 'exam-detail', text: [rad.zadatak.naziv, groupName(rad.zadatak.grupa), studentName(rad.student),
+          'Samo za čitanje', rad.poeni == null ? null : rad.poeni + ' poena'].filter(Boolean).join(' · ') }),
+        teacher && el('p', { class: 'exam-detail', text: 'Kliknite na broj reda u editoru da dodate komentar.' }),
       ]);
     }
 
-    commentForm(radId) {
-      const target = el('p', { class: 'exam-detail' });
-      this.commentTarget = target;
-      this.updateCommentTarget();
-      const content = el('textarea', { rows: 3, required: true, maxlength: 2000 });
-      return el('form', { class: 'exam-stack', onsubmit: (event) => {
-        event.preventDefault();
-        this.run(async () => {
-          const file = relative(this.review.directory, this.documents.active?.path);
-          const line = this.editor.getPosition()?.lineNumber;
-          if (!file || !line) throw new Error('Kliknite na red koda koji želite da komentarišete.');
-          const comment = await this.post('/komentar/rad/' + radId, {
-            komentar: content.value.trim(), putanjaFajla: file, brojLinije: line,
-          });
-          this.review.comments.push(comment);
-          this.markLines();
-          this.render();
-          this.message('Komentar je sačuvan.');
+    closeCommentLine() {
+      if (!this.inlineComment) return;
+      const { widget, zone } = this.inlineComment;
+      this.inlineComment = null;
+      this.editor.removeContentWidget(widget);
+      this.editor.changeViewZones((accessor) => accessor.removeZone(zone));
+      this.markLines();
+    }
+
+    showCommentLine(line) {
+      const { editor, monaco, review } = this;
+      const doc = this.documents.active;
+      const file = relative(review?.directory, doc?.path);
+      if (!review?.rad || !file || !line || line > doc.model.getLineCount()) return;
+      const teacher = this.account?.uloga === 'PROFESOR';
+      const comments = review.comments.filter(({ putanjaFajla, brojLinije }) => putanjaFajla === file && brojLinije === line);
+      if (!teacher && !comments.length) return;
+      if (this.inlineComment?.model === doc.model && this.inlineComment.line === line) {
+        editor.revealLineInCenterIfOutsideViewport(line, monaco.editor.ScrollType.Immediate);
+        this.inlineComment.input?.focus();
+        return;
+      }
+      this.closeCommentLine();
+
+      const close = () => { this.closeCommentLine(); editor.focus(); };
+      const title = 'Komentari · red ' + line;
+      const target = { model: doc.model, line, commentRows: new Map() };
+      const error = el('p', { class: 'exam-feedback exam-error', role: 'status', hidden: true });
+      const list = el('div', { class: 'exam-inline-comment-list', tabindex: 0, 'aria-label': 'Sačuvani komentari',
+        onwheel: (event) => event.stopPropagation() });
+      for (const comment of comments) {
+        const remove = teacher && el('button', {
+          type: 'button', class: 'exam-button', text: 'Obriši', 'aria-label': 'Obriši komentar: ' + comment.komentar,
+          onclick: async () => {
+            if (remove.disabled || !window.confirm('Obrisati ovaj komentar?')) return;
+            remove.disabled = true;
+            error.hidden = true;
+            try {
+              await this.api.examRequest('DELETE', '/komentar/' + comment.id);
+              review.comments = review.comments.filter(({ id }) => id !== comment.id);
+              if (this.review !== review) return;
+              const open = this.inlineComment;
+              const row = open?.commentRows.get(comment.id);
+              if (row) {
+                row.remove();
+                open.commentRows.delete(comment.id);
+                if (!open.commentRows.size) {
+                  open.zoneOptions.heightInPx = 176;
+                  editor.changeViewZones((accessor) => accessor.layoutZone(open.zone));
+                }
+                if (open === target) open.input.focus({ preventScroll: true });
+              }
+              this.markLines();
+              this.message('Komentar je obrisan.');
+            } catch (cause) {
+              error.textContent = VK.errorMessage(cause);
+              error.hidden = false;
+              if (this.inlineComment !== target) this.message(error.textContent, true);
+            } finally {
+              remove.disabled = false;
+            }
+          },
         });
+        const row = el('div', { class: 'exam-row' }, [el('p', { class: 'exam-detail', text: comment.komentar }), remove]);
+        target.commentRows.set(comment.id, row);
+        list.append(row);
+      }
+      const card = el('section', { class: 'exam-inline-comment', 'aria-label': title, onkeydown: (event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') close();
       } }, [
-        target,
-        field('Komentar nastavnika', content),
-        el('button', { type: 'submit', class: 'exam-button', text: 'Dodaj komentar' }),
+        el('div', { class: 'exam-row' }, [
+          el('strong', { text: title }),
+          el('button', { type: 'button', class: 'exam-button', text: 'Zatvori', onclick: close }),
+        ]),
+        list,
       ]);
-    }
+      if (teacher) {
+        const input = el('textarea', { rows: 2, required: true, maxlength: 2000 });
+        target.input = input;
+        const save = el('button', { type: 'submit', class: 'exam-button exam-primary', text: 'Sačuvaj komentar' });
+        card.append(el('form', { class: 'exam-stack', onsubmit: async (event) => {
+          event.preventDefault();
+          const komentar = input.value.trim();
+          if (!komentar || save.disabled) return;
+          save.disabled = true;
+          error.hidden = true;
+          try {
+            const comment = await this.post('/komentar/rad/' + review.rad.id, {
+              komentar, putanjaFajla: file, brojLinije: line,
+            });
+            review.comments.push(comment);
+            if (this.review === review) {
+              if (this.inlineComment === target) {
+                this.closeCommentLine();
+                editor.focus();
+              }
+              this.markLines();
+              this.message('Komentar je sačuvan.');
+            }
+          } catch (cause) {
+            error.textContent = VK.errorMessage(cause);
+            error.hidden = false;
+            if (this.inlineComment !== target) this.message(error.textContent, true);
+          } finally {
+            save.disabled = false;
+          }
+        } }, [field('Komentar na red ' + line, input), save, error]));
+      }
 
-    updateCommentTarget() {
-      if (!this.review || !this.commentTarget) return;
-      const file = relative(this.review.directory, this.documents.active?.path);
-      const line = this.editor.getPosition()?.lineNumber;
-      this.commentTarget.textContent = file && line
-        ? file + ' · red ' + line : 'Otvorite fajl i kliknite na red koda za komentar.';
-    }
-
-    scoreForm(rad) {
-      const input = el('input', { type: 'number', min: 0, step: 'any', required: true, value: rad.poeni });
-      return el('form', { class: 'exam-stack', onsubmit: (event) => {
-        event.preventDefault();
-        this.run(async () => {
-          const body = { poeni: Number(input.value) };
-          const result = rad.status === 'OCENJEN'
-            ? await this.api.examRequest('PUT', '/rad/edit/' + rad.id, body)
-            : await this.post('/rad/' + rad.id + '/oceni', body);
-          this.review.rad = result;
-          this.results = this.results?.map((entry) => entry.id === result.id ? result : entry);
-          this.render();
-          this.message('Poeni su sačuvani.');
-        });
-      } }, [field('Dodeljeni poeni', input), el('button', { type: 'submit', class: 'exam-button', text: 'Sačuvaj poene' })]);
+      target.widget = {
+        getId: () => 'rcode.inlineComment',
+        getDomNode: () => card,
+        getPosition: () => ({
+          position: { lineNumber: line, column: 1 },
+          preference: [monaco.editor.ContentWidgetPositionPreference.BELOW, monaco.editor.ContentWidgetPositionPreference.ABOVE],
+        }),
+      };
+      target.zoneOptions = { afterLineNumber: line, heightInPx: teacher ? (comments.length ? 250 : 176) : 122,
+        domNode: el('div') };
+      editor.changeViewZones((accessor) => {
+        target.zone = accessor.addZone(target.zoneOptions);
+      });
+      this.inlineComment = target;
+      editor.addContentWidget(target.widget);
+      this.markLines();
+      editor.revealLineInCenter(line, monaco.editor.ScrollType.Immediate);
+      if (target.input) requestAnimationFrame(() => {
+        if (this.inlineComment === target) target.input.focus({ preventScroll: true });
+      });
     }
 
     markLines() {
       const doc = this.documents.active;
+      const file = relative(this.review?.directory, doc?.path);
+      const commentable = Boolean(file && this.review?.rad && this.account?.uloga === 'PROFESOR');
+      this.commentable.set(commentable);
+      this.editor.getDomNode().classList.toggle('exam-commentable', commentable);
       if (!doc) {
         this.decorations.clear();
         return;
@@ -648,10 +803,27 @@
           decorate(match.range.startLineNumber, 'exam-todo-line');
         }
       }
-      const file = relative(this.review?.directory, doc.path);
-      for (const comment of this.review?.comments || []) {
-        if (comment.putanjaFajla === file) decorate(comment.brojLinije, 'exam-comment-line');
+      const commentsByLine = Map.groupBy(
+        (this.review?.comments || []).filter((comment) => comment.putanjaFajla === file),
+        (comment) => comment.brojLinije,
+      );
+      for (const [line, comments] of commentsByLine) {
+        if (line < 1 || line > doc.model.getLineCount()) continue;
+        const end = doc.model.getLineMaxColumn(line);
+        const text = comments.map(({ komentar }) => komentar.replace(/\s+/gu, ' ').trim()).join(' · ');
+        decorations.push({
+          range: new this.monaco.Range(line, end, line, end),
+          options: {
+            showIfCollapsed: true,
+            after: {
+              content: '  // ' + text,
+              inlineClassName: 'exam-source-comment',
+              cursorStops: this.monaco.editor.InjectedTextCursorStops.None,
+            },
+          },
+        });
       }
+      if (this.inlineComment?.model === doc.model) decorate(this.inlineComment.line, 'exam-comment-active');
       this.decorations.set(decorations);
     }
   };

@@ -549,15 +549,23 @@ class DopuneApiHttpTest {
     }
 
     @Test
-    void samoProfesorPredmetaMenjaRadnuVerziju() throws Exception {
+    void niProfesorPredmetaNeMozeDaUpiseIzmenuFajlaRada() throws Exception {
         githubPodaci(); rad.setStatus(StatusRada.PREDAT); rad.setGithubCommit("b".repeat(40));
-        when(github.edit("prof/rok","RS/G1/student","A.java","c".repeat(40),"novi tekst")).thenReturn("d".repeat(40));
         String body="{\"putanja\":\"A.java\",\"prethodniSha\":\""+"c".repeat(40)+"\",\"tekst\":\"novi tekst\"}";
         mvc.perform(put("/api/rad/8/fajl").with(profesor()).contentType("application/json").content(body))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.githubCommit").value("d".repeat(40)));
-        mvc.perform(put("/api/rad/8/fajl").with(student()).contentType("application/json").content(body)).andExpect(status().isForbidden());
-        mvc.perform(put("/api/rad/8/fajl").with(tudjiProfesor()).contentType("application/json").content(body)).andExpect(status().isForbidden());
+                .andExpect(status().isMethodNotAllowed());
+        verifyNoInteractions(github);
         assertEquals("b".repeat(40),rad.getGithubCommit());
+    }
+
+    @Test
+    void samoProfesorPredmetaPregledaZadatkeRokaIGrupe() throws Exception {
+        when(zadaci.zaPregled(4L, 1L, 3L, null)).thenReturn(List.of(zadatak));
+        String putanja = "/api/zadaci/predmet/4?rokId=1&grupaId=3";
+        mvc.perform(get(putanja).with(profesor()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].id").value(5));
+        mvc.perform(get(putanja).with(tudjiProfesor())).andExpect(status().isForbidden());
+        mvc.perform(get(putanja).with(student())).andExpect(status().isForbidden());
     }
 
     @Test

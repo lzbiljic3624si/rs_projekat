@@ -51,7 +51,7 @@ function isTrustedSender(event) {
  * @param {(enabled: boolean) => void} deps.onVimStateChanged
  */
 function registerIpcHandlers(deps) {
-  const { ipcMain, dialog, getWindow, workspace, toolchain, exam, terminal, rendererFile,
+  const { ipcMain, dialog, getWindow, workspace, toolchain, exam, terminal, javaLanguage, rendererFile,
     appInfo, onDirtyChanged, onVimStateChanged } = deps;
   // Poslednji folder iz dijaloga. Od Electron 43 dijalog bez defaultPath otvara
   // "Downloads", pa sami pamtimo gde je korisnik bio.
@@ -173,7 +173,7 @@ function registerIpcHandlers(deps) {
     if (result.canceled || !result.filePaths.length) return null;
     return exam.publish(naziv, grupaId, result.filePaths[0]);
   });
-  handle('exam:review', (radId) => exam.review(radId));
+  handle('exam:review', (itemId, task) => exam.review(itemId, task === true));
   handle('exam:download', async (predmetId, filters) => {
     exam.verifyRole('PROFESOR');
     const result = await dialog.showSaveDialog(getWindow(), {
@@ -190,6 +190,41 @@ function registerIpcHandlers(deps) {
   handle('java:detect', (refresh) => toolchain.detect({ refresh: !!refresh }));
 
   handle('java:check', (file) => toolchain.check(exam.assertCanRun(workspace.assertAllowed(file))));
+
+  handle('java:language', async (root, documents, file, method, position) => {
+    const directory = workspace.assertAllowed(root);
+    if (!workspace.roots.has(directory)) throw new Error('Prvo otvorite folder Java projekta.');
+    const importBuilds = !['ispiti', 'pregledi'].some((name) => exam.contains(path.join(exam.dataPath(), name), directory));
+    if (method === 'initialize') {
+      await javaLanguage.connection(directory, importBuilds).catch(() => {});
+      return null;
+    }
+    if (method === 'classFile') {
+      if (typeof file !== 'string' || !file.startsWith('jdt://contents/') || file.length > 5000) {
+        throw new Error('Neispravna putanja Java biblioteke.');
+      }
+      return javaLanguage.classFile(directory, file);
+    }
+    const target = workspace.assertAllowed(file);
+    if (!exam.contains(directory, target) || path.extname(target).toLowerCase() !== '.java') {
+      throw new Error('Java fajl mora biti u otvorenom projektu.');
+    }
+    if (!Array.isArray(documents) || documents.length > 200 ||
+        (method !== 'documentSymbol' && (!Number.isSafeInteger(position?.line) || position.line < 0 ||
+          !Number.isSafeInteger(position?.character) || position.character < 0))) {
+      throw new Error('Neispravan zahtev Java analize.');
+    }
+    let chars = 0;
+    const snapshots = documents.map((doc) => {
+      const file = workspace.assertAllowed(doc?.file);
+      if (!exam.contains(directory, file) || path.extname(file).toLowerCase() !== '.java' ||
+          typeof doc.text !== 'string' || (chars += doc.text.length) > 10_000_000) {
+        throw new Error('Neispravni Java dokumenti.');
+      }
+      return { file, text: doc.text };
+    });
+    return javaLanguage.feature(directory, importBuilds, snapshots, target, method, position);
+  }, terminalSender);
 
   handle('java:run', (file) => {
     const target = exam.assertCanRun(workspace.assertAllowed(file));

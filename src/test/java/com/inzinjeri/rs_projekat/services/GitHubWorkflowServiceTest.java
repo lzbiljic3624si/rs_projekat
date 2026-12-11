@@ -1,6 +1,5 @@
 package com.inzinjeri.rs_projekat.services;
 
-import com.inzinjeri.rs_projekat.controllers.request.IzmenaFajlaRequest;
 import com.inzinjeri.rs_projekat.exceptions.*;
 import com.inzinjeri.rs_projekat.model.*;
 import com.inzinjeri.rs_projekat.repositories.*;
@@ -280,17 +279,6 @@ class GitHubWorkflowServiceTest {
         when(radovi.findFirstByZadatak_Id(5L)).thenReturn(Optional.of(rad));
         assertThrows(ConflictException.class,()->zadatakService.objavi("Z1",3L,List.of(file),List.of("A.java"),profesorAuth));
         verifyNoInteractions(github);
-    }
-
-    @Test
-    void profesorMenjaRadnuVerzijuBezPromeneCommitaPredaje() {
-        rad.setStatus(StatusRada.PREDAT); rad.setGithubCommit(submitted);
-        IzmenaFajlaRequest request = new IzmenaFajlaRequest(); request.setPutanja("A.java");
-        request.setPrethodniSha("c".repeat(40)); request.setTekst("izmena");
-        when(github.edit(anyString(),anyString(),anyString(),anyString(),anyString())).thenReturn("d".repeat(40));
-        assertEquals("d".repeat(40),radService.izmeniFajl(8L,request,profesorAuth));
-        assertEquals(submitted,rad.getGithubCommit());
-        assertThrows(ForbiddenException.class,()->radService.izmeniFajl(8L,request,studentAuth));
     }
 
     private static Authentication auth(String email,String role) {

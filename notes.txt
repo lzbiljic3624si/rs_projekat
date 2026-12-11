@@ -1,3 +1,6 @@
 TODO: Optimizovati pravljenje pocetnog repozitorijuma  za pocetak roka
 TODO: Optimizovati razlikovanje izmedju ispita i kolokvijuma
 TODO: Optimizovati proveravanje da li je studenat na listi (trenutno se proverava po grupi ali u relanom zivotu treba samo proveravanje liste bez grupa)
+
+TODO: Ako profesor treba da pokrene npm start iz predatog studentskog rada, RCode bi trebalo da ima opciju Pokreni u testnoj kopiji. Ona bi otvorila terminal u privremenoj kopiji projekta, pa bi npm install, npm start i slične komande radile nad tom kopijom. Predati kod na GitHub-u ostaje netaknut
+TODO: Pokusati da se program sto vise priblizi IntelliJu koliko je to maksimalno moguce - barem da bude dovoljno slicno da moze da se radi na ispitima

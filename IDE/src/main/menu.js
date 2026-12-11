@@ -116,8 +116,7 @@ function buildMenuTemplate({ platform, send, vimEnabled = true }) {
         { label: 'Provera okruženja', click: cmd('help.checkEnvironment') },
         { label: 'Prečice i Vim komande', click: cmd('help.shortcuts') },
         { type: 'separator' },
-        // DevTools na F12, kao u pregledaču (u Monacu F12 = "idi na definiciju", koju za Javu nemamo).
-        { label: 'Developer Tools', accelerator: 'F12', click: (_item, win) => win && win.webContents.toggleDevTools() },
+        { label: 'Developer Tools', accelerator: 'CommandOrControl+Shift+I', click: (_item, win) => win && win.webContents.toggleDevTools() },
         // Ponovno učitavanje namerno BEZ prečice (Ctrl+R je Vim redo), i preko renderera:
         // on zna da li ima nesačuvanih izmena i pita pre nego što ih izgubi.
         { label: 'Ponovo učitaj prozor', click: cmd('app.reload') },

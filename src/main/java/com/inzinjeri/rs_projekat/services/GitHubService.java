@@ -16,9 +16,6 @@ import tools.jackson.databind.json.JsonMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.http.HttpClient;
-import java.nio.ByteBuffer;
-import java.nio.CharBuffer;
-import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -313,41 +310,6 @@ public class GitHubService {
         }
     }
 
-    // Menja tekstualni fajl samo ako njegov SHA jos odgovara verziji koju je korisnik ucitao.
-    public String edit(String repo, String folder, String path, String previousBlobSha, String text) {
-        String branch = repositoryBranch(repo);
-        folder = GitHubFiles.path(folder);
-        path = GitHubFiles.path(path);
-        sha(previousBlobSha);
-        byte[] content = textBytes(text);
-        String replacementBlob = null;
-        for (int attempt = 0; attempt < MAX_REF_ATTEMPTS; attempt++) {
-            String parent = head(repo, branch);
-            String root = commitTree(repo, parent);
-            String currentFolder = folderTree(repo, root, folder);
-            if (currentFolder == null) throw new GitHubException(404, "Folder rada ne postoji");
-            List<TreeEntry> currentEntries = entries(repo, currentFolder);
-            TreeEntry currentFile = file(currentEntries, path);
-            if (!previousBlobSha.equals(currentFile.sha())) {
-                throw new GitHubException(409, "Fajl je u medjuvremenu izmenjen. Ucitaj novu verziju pre cuvanja");
-            }
-            long total = currentEntries.stream().mapToLong(TreeEntry::size).sum();
-            if (total - currentFile.size() + content.length > GitHubFiles.MAX_TOTAL_BYTES) throw limit();
-            if (readBlob(repo, parent, currentFile).binary()) {
-                throw new GitHubException(400, "Binarni fajl nije moguce menjati tekstualnim editorom");
-            }
-            if (replacementBlob == null) replacementBlob = writeBlob(repo, content);
-            String replacementFolder = responseSha(request(repo, HttpMethod.POST, "git/trees",
-                    Map.of("base_tree", currentFolder, "tree", List.of(blobEntry(path, replacementBlob))), false));
-            try {
-                return commitFolder(repo, branch, parent, root, folder, replacementFolder);
-            } catch (RefConflict ignored) {
-                // Prethodni blob SHA ostaje uslov i nakon pomeranja zajednicke grane.
-            }
-        }
-        throw new GitHubException(409, "Repozitorijum se istovremeno menja. Ucitaj fajl i pokusaj ponovo");
-    }
-
     // Ogranicava pristup na podeseni GitHub nalog i privatne repozitorijume.
     private String repositoryBranch(String repo) {
         if (owner.isBlank() || token.isBlank()) {
@@ -522,21 +484,6 @@ public class GitHubService {
                 }
                 slash = path.indexOf('/', slash + 1);
             }
-        }
-    }
-
-    // Pretvara tekst u UTF-8 i odbija neispravan ili prevelik sadrzaj.
-    private byte[] textBytes(String text) {
-        if (text == null) throw new GitHubException(400, "Nedostaje tekst fajla");
-        try {
-            ByteBuffer encoded = StandardCharsets.UTF_8.newEncoder().encode(CharBuffer.wrap(text));
-            if (encoded.remaining() > GitHubFiles.MAX_FILE_BYTES) throw limit();
-            byte[] bytes = new byte[encoded.remaining()];
-            encoded.get(bytes);
-            if (!GitHubFiles.isText(bytes)) throw new GitHubException(400, "Sadrzaj nije ispravan tekstualni fajl");
-            return bytes;
-        } catch (CharacterCodingException e) {
-            throw new GitHubException(400, "Tekst nije ispravan UTF-8");
         }
     }
 

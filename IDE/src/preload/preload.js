@@ -59,12 +59,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   examSync: (final, poIsteku) => ipcRenderer.invoke('exam:sync', final, poIsteku),
   examNewSource: () => ipcRenderer.invoke('exam:new-source'),
   examPublish: (naziv, grupaId) => ipcRenderer.invoke('exam:publish', naziv, grupaId),
-  examReview: (radId) => ipcRenderer.invoke('exam:review', radId),
+  examReview: (itemId, task) => ipcRenderer.invoke('exam:review', itemId, task),
   examDownload: (predmetId, filters) => ipcRenderer.invoke('exam:download', predmetId, filters),
 
   // --- Java ----------------------------------------------------------------------
   detectJava: (refresh) => ipcRenderer.invoke('java:detect', !!refresh),
   checkJava: (filePath) => ipcRenderer.invoke('java:check', filePath),
+  javaLanguage: (root, documents, file, method, position) => ipcRenderer.invoke('java:language', root, documents, file, method, position),
   runJava: (filePath) => ipcRenderer.invoke('java:run', filePath),
   stopJava: () => ipcRenderer.send('java:stop'),
   sendStdin: (text) => ipcRenderer.send('java:stdin', String(text)),

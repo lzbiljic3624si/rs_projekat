@@ -639,7 +639,7 @@ body.presenter .output-log { font-size: 17px; }
 .exam-section, .exam-stack { display: grid; gap: 10px; min-width: 0; }
 .exam-section { padding-top: 12px; border-top: 1px solid var(--border); }
 .exam-section h3 { margin: 0; font-size: 14px; }
-.exam-detail, .exam-comment p { margin: 0; overflow-wrap: anywhere; color: var(--fg3); white-space: pre-wrap; }
+.exam-detail { margin: 0; overflow-wrap: anywhere; color: var(--fg3); white-space: pre-wrap; }
 .exam-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .exam-field { display: grid; gap: 4px; min-width: 0; }
 .exam-field input, .exam-field select, .exam-field textarea {
@@ -678,8 +678,27 @@ body.presenter .output-log { font-size: 17px; }
 .exam-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .exam-row small { display: block; margin-top: 2px; color: var(--fg3); }
 .exam-list { margin: 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
-.exam-comment { display: grid; gap: 5px; }
 .exam-clock { font-variant-numeric: tabular-nums; color: var(--fg); }
 .exam-clock.exam-urgent { color: var(--yellow); }
 .monaco-editor .exam-todo-line { background-color: #fabd2f29; }
-.monaco-editor .exam-comment-line { background-color: #83a59838; }
+.monaco-editor .exam-source-comment { color: var(--aqua); font-style: italic; }
+.monaco-editor .exam-comment-active { box-shadow: inset 3px 0 var(--aqua); }
+.monaco-editor.exam-commentable .line-numbers:hover { color: var(--aqua); cursor: pointer; }
+.exam-inline-comment {
+  width: min(420px, 44vw);
+  display: grid;
+  gap: 6px;
+  margin-top: 3px;
+  padding: 8px;
+  border: 1px solid var(--aqua);
+  background: var(--bg-hard);
+  color: var(--fg);
+  font-size: 13px;
+  user-select: text;
+}
+.exam-inline-comment-list { display: grid; gap: 8px; max-height: 68px; overflow: auto; }
+.exam-inline-comment-list:empty { display: none; }
+.exam-inline-comment-list .exam-button { flex-shrink: 0; }
+.exam-inline-comment .exam-stack { gap: 5px; }
+.exam-inline-comment textarea { resize: none; }
+.exam-inline-comment .exam-feedback { margin: 0; }

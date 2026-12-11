@@ -40,6 +40,12 @@ public class ZadatakService {
     private final GitHubService github;
     private final RokRepository rokRepository;
 
+    @Transactional(readOnly = true)
+    public List<ZadatakResponse> zaPregled(Long predmetId, Long rokId, Long grupaId, Long terminId) {
+        return zadatakRepository.zaPregled(predmetId, rokId, grupaId, terminId)
+                .stream().map(EntityMappers::toResponse).toList();
+    }
+
     @Transactional
     public Zadatak izmeni(Long id, ZadatakRequest request, Authentication auth) {
         Zadatak zadatak = zaProfesora(id, auth);

@@ -20,7 +20,7 @@ public class StilskeGreske {
         System.out.print("Unesite lozinku: ");
         String lozinka = sc.nextLine();
 
-        if (lozinka == "tajna") {                // String se poredi sa equals(), ne sa ==
+        if (lozinka.equals("tajna")) {                // String se poredi sa equals(), ne sa ==
             System.out.println("Tačno!");
         } else {
             System.out.println("Netačno (ili ste pogodili, ali == poredi reference).");

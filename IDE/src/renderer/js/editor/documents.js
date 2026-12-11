@@ -98,6 +98,15 @@
       return doc;
     }
 
+    openLibrarySource(uri, content) {
+      const existing = this.docs.find((doc) => doc.model.uri.toString() === uri.toString());
+      const name = VK.basename(uri.path).replace(/\.class$/i, '.java');
+      const doc = existing || this._create({ path: null, name, content, language: 'java', uri });
+      doc.readOnly = true;
+      this.activate(doc);
+      return doc;
+    }
+
     _create({ path, name, content, language, uri }) {
       const model = this.monaco.editor.createModel(content, language, uri);
       const doc = {
@@ -137,7 +146,7 @@
 
     /** Čuva dokument; nesačuvan (bez putanje) ide kroz dijalog "Sačuvaj kao". */
     async save(doc = this.active, { silent = false } = {}) {
-      if (!doc) return false;
+      if (!doc || doc.readOnly) return false;
       if (!doc.path) return this.saveAs(doc);
       const version = doc.model.getAlternativeVersionId();
       await this.api.writeFile(doc.path, doc.model.getValue());
@@ -146,7 +155,7 @@
     }
 
     async saveAs(doc = this.active) {
-      if (!doc) return false;
+      if (!doc || doc.readOnly) return false;
       const version = doc.model.getAlternativeVersionId();
       const filePath = await this.api.saveFileAs(suggestFileName(doc), doc.model.getValue());
       if (!filePath || doc.model.isDisposed()) return false; // korisnik je odustao
