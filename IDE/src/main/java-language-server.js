@@ -6,7 +6,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
 
-const MAX_MESSAGE = 32 * 1024 * 1024;
+const { LspTransport } = require('./lsp-transport');
 const requests = new Set(['completion', 'hover', 'signatureHelp', 'definition', 'typeDefinition',
   'implementation', 'references', 'documentSymbol', 'typeHierarchy']);
 
@@ -22,8 +22,9 @@ async function findServer() {
   return null;
 }
 
-class JavaLanguageServer {
+class JavaLanguageServer extends LspTransport {
   constructor({ toolchain }) {
+    super();
     this.toolchain = toolchain;
     this.installation = findServer();
   }
@@ -116,72 +117,6 @@ class JavaLanguageServer {
     return session;
   }
 
-  send(session, message) {
-    if (session.closed) return;
-    const json = JSON.stringify({ jsonrpc: '2.0', ...message });
-    session.child.stdin.write('Content-Length: ' + Buffer.byteLength(json) + '\r\n\r\n' + json);
-  }
-
-  sendRequest(session, method, params, timeout = 15_000) {
-    if (session.closed) return Promise.reject(new Error('Java projekat je promenjen.'));
-    const id = ++session.sequence;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        session.pending.delete(id);
-        this.send(session, { method: '$/cancelRequest', params: { id } });
-        reject(new Error('Java analiza još nije odgovorila.'));
-      }, timeout);
-      session.pending.set(id, { resolve, reject, timer });
-      this.send(session, { method, id, params });
-    });
-  }
-
-  read(session, chunk) {
-    if (session.closed) return;
-    session.buffer = Buffer.concat([session.buffer, chunk]);
-    while (session.buffer.length) {
-      const boundary = session.buffer.indexOf('\r\n\r\n');
-      if (boundary < 0 && session.buffer.length < 4096) return;
-      const length = boundary < 0 ? NaN : Number(/Content-Length:\s*(\d+)/i.exec(session.buffer.toString('ascii', 0, boundary))?.[1]);
-      if (!Number.isSafeInteger(length) || length < 1 || length > MAX_MESSAGE) {
-        this.fail(session, new Error('Neispravan odgovor Java jezičkog servera.'));
-        return;
-      }
-      const end = boundary + 4 + length;
-      if (session.buffer.length < end) return;
-      try {
-        const message = JSON.parse(session.buffer.toString('utf8', boundary + 4, end));
-        session.buffer = session.buffer.subarray(end);
-        this.receive(session, message);
-      } catch {
-        this.fail(session, new Error('Neispravan JSON odgovor Java jezičkog servera.'));
-        return;
-      }
-    }
-  }
-
-  receive(session, message) {
-    if (message.id == null) return;
-    if (message.method) {
-      if (message.method === 'workspace/configuration') {
-        const result = (message.params?.items || []).map(({ section }) =>
-          section ? section.split('.').reduce((value, key) => value?.[key], session.settings) ?? null : session.settings);
-        this.send(session, { id: message.id, result });
-      } else if (['client/registerCapability', 'client/unregisterCapability', 'window/workDoneProgress/create'].includes(message.method)) {
-        this.send(session, { id: message.id, result: null });
-      } else {
-        this.send(session, { id: message.id, error: { code: -32601, message: 'Unsupported client request' } });
-      }
-      return;
-    }
-    const pending = session.pending.get(message.id);
-    if (!pending) return;
-    session.pending.delete(message.id);
-    clearTimeout(pending.timer);
-    if (message.error) pending.reject(new Error(message.error.message));
-    else pending.resolve(message.result);
-  }
-
   async feature(root, importBuilds, openDocuments, file, method, position) {
     if (!requests.has(method)) throw new Error('Nepodržana Java analiza.');
     const session = await this.connection(root, importBuilds);
@@ -229,17 +164,6 @@ class JavaLanguageServer {
     const session = this.current;
     if (session?.root !== root || !session.classFiles.has(uri)) throw new Error('Java biblioteka nije deo tekućeg pregleda.');
     return this.sendRequest(session, 'java/classFileContents', { uri });
-  }
-
-  fail(session, error) {
-    if (this.current === session) this.current = null;
-    session.closed = true;
-    for (const { reject, timer } of session.pending.values()) {
-      clearTimeout(timer);
-      reject(error);
-    }
-    session.pending.clear();
-    if (session.child && session.child.exitCode === null && !session.child.killed) session.child.kill();
   }
 
   dispose() {

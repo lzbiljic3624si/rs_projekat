@@ -27,7 +27,9 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, shell } = require('electron')
 const { ExamPlatform } = require('./exam-platform');
 const { Workspace } = require('./workspace');
 const { JavaToolchain } = require('./java-toolchain');
+const { ProgramRunner } = require('./program-runner');
 const { JavaLanguageServer } = require('./java-language-server');
+const { ProjectLanguageServers } = require('./project-language-servers');
 const { TerminalSession } = require('./terminal');
 const { registerIpcHandlers } = require('./ipc-handlers');
 const { buildMenuTemplate } = require('./menu');
@@ -53,7 +55,9 @@ if (demo) {
 
 const workspace = new Workspace();
 const toolchain = new JavaToolchain();
+const programs = new ProgramRunner({ openExternal: (url) => shell.openExternal(url) });
 const javaLanguage = new JavaLanguageServer({ toolchain });
+const projectLanguages = new ProjectLanguageServers();
 const terminal = new TerminalSession();
 const exam = new ExamPlatform({ workspace, dataPath: () => app.getPath('userData') });
 
@@ -93,8 +97,8 @@ function createWindow() {
 
   // loadFile učitava lokalni HTML preko file:// protokola.
   mainWindow.loadFile(RENDERER_HTML);
-  mainWindow.webContents.on('did-finish-load', () => terminal.dispose());
-  mainWindow.webContents.on('render-process-gone', () => { terminal.dispose(); javaLanguage.dispose(); });
+  mainWindow.webContents.on('did-finish-load', () => { terminal.dispose(); programs.stop(); projectLanguages.dispose(); });
+  mainWindow.webContents.on('render-process-gone', () => { terminal.dispose(); programs.stop(); javaLanguage.dispose(); projectLanguages.dispose(); });
 
   // --- BEZBEDNOST: stranica ne sme da "odluta" na drugi sajt -------------------
   // Klik na link (npr. u hover-u Monaca) otvara sistemski pregledač, ne naš prozor.
@@ -151,8 +155,10 @@ registerIpcHandlers({
   getWindow: () => mainWindow,
   workspace,
   toolchain,
+  programs,
   terminal,
   javaLanguage,
+  projectLanguages,
   rendererFile: RENDERER_HTML,
   exam,
   appInfo: {
@@ -195,15 +201,19 @@ app.whenReady().then(async () => {
   app.exit(1);
 });
 
-// Kad se zatvore svi prozori: zaustavi Java program koji eventualno radi i izađi
+// Kad se zatvore svi prozori: zaustavi program koji eventualno radi i izađi
 // (na macOS-u je konvencija da aplikacija ostaje aktivna u Dock-u).
 app.on('window-all-closed', () => {
   toolchain.dispose();
+  programs.stop();
+  projectLanguages.dispose();
   if (process.platform !== 'darwin' || IS_SMOKE) app.quit();
 });
 
 app.on('before-quit', () => {
   javaLanguage.dispose();
+  projectLanguages.dispose();
   terminal.dispose();
   toolchain.dispose();
+  programs.stop();
 });

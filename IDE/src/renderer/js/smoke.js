@@ -15,7 +15,7 @@
 
   const REQUIRED_API = [
     'getAppInfo', 'openFileDialog', 'openFolderDialog', 'saveFileAs', 'readDirectory', 'readFile', 'writeFile',
-    'detectJava', 'checkJava', 'runJava', 'stopJava', 'sendStdin', 'closeStdin', 'onRunEvent', 'onMenuCommand',
+    'detectJava', 'checkJava', 'runProgram', 'stopProgram', 'sendStdin', 'closeStdin', 'onRunEvent', 'onMenuCommand',
     'setDirty', 'setVimState', 'reportSmoke',
     'examIdentity', 'examLogin', 'examLogout', 'examRequest', 'examPrepare',
     'examSync', 'examNewSource', 'examPublish', 'examReview', 'examDownload',
@@ -210,7 +210,7 @@
         if (!(await app.api.readFile(VK.joinPath(archive, extra.name))).includes('novi fajl')) {
           throw new Error('Novi fajl nije stigao do predaje.');
         }
-        const blocked = await app.api.runJava(doc.path).then(() => false, (error) => /samo dok je ispit u toku/.test(error.message));
+        const blocked = await app.api.runProgram(doc.path).then(() => false, (error) => /samo dok je ispit u toku/.test(error.message));
         if (!blocked) throw new Error('Predati rad se još može pokrenuti.');
       });
 
@@ -246,7 +246,7 @@
         }
         return undefined;
       }
-      api.runJava(file).then((id) => {
+      api.runProgram(file).then((id) => {
         runId = id;
         consume();
       }, finish);

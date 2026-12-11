@@ -17,12 +17,19 @@
     "node": ">=22"
   },
   "dependencies": {
+    "@angular/language-server": "22.3.3",
+    "@angular/language-service": "22.3.3",
     "@xterm/addon-fit": "0.10.0",
     "@xterm/xterm": "5.5.0",
     "fflate": "0.8.2",
+    "intelephense": "1.18.5",
     "monaco-editor": "0.52.2",
     "monaco-vim": "0.4.2",
-    "node-pty": "1.1.0"
+    "node-pty": "1.1.0",
+    "pyright": "1.1.414",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "typescript-language-server": "6.1.0"
   },
   "devDependencies": {
     "electron": "45.4.1"

@@ -161,6 +161,9 @@
       if (!filePath || doc.model.isDisposed()) return false; // korisnik je odustao
       doc.path = filePath;
       doc.name = VK.basename(filePath);
+      const extension = /\.[^.]+$/.exec(doc.name)?.[0].toLowerCase();
+      const language = this.monaco.languages.getLanguages().find((item) => item.extensions?.includes(extension));
+      this.monaco.editor.setModelLanguage(doc.model, language?.id || 'plaintext');
       this._markSaved(doc, version);
       this.emit('renamed', doc);
       return true;

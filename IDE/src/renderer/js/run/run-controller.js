@@ -2,8 +2,7 @@
  * ============================================================================
  *  run-controller.js — F5: sačuvaj -> kompajliraj -> pokreni -> prikaži izlaz
  * ============================================================================
- *  Renderer samo POKREĆE akciju (electronAPI.runJava) — sav posao (javac, java,
- *  procesi) radi main proces. Rezultat stiže kao niz DOGAĐAJA preko IPC-a:
+ *  Main proces bira i izvršava komande. Rezultat stiže kao niz događaja preko IPC-a:
  *
  *    phase(compile) -> compiled(ok?) -> phase(run) -> output... -> exit
  *
@@ -24,9 +23,13 @@
       this.running = false;
       this.runId = null;
       this.runDoc = null;
-      this._expecting = false;
+      this.pending = null;
+      this.saving = false;
 
-      api.onRunEvent((event) => this._onEvent(event));
+      api.onRunEvent((event) => {
+        if (this.pending) this.pending.push(event);
+        else this._onEvent(event);
+      });
       panel.on('stdin', (text) => this.sendInput(text));
       panel.on('stdin-eof', () => {
         if (!this.running) return;
@@ -37,23 +40,33 @@
 
     async start() {
       const doc = this.documents.active;
-      if (!doc) return VK.toast('Otvorite Java fajl koji želite da pokrenete.', 'warning');
-      if (!this.documents.isJava(doc)) return VK.toast('F5 pokreće samo .java fajlove.', 'warning');
+      if (!doc) return VK.toast('Otvorite izvorni fajl koji želite da pokrenete.', 'warning');
+      if (this.saving) return undefined;
       // Kompajlira se fajl SA DISKA, pa ga prvo čuvamo (kao većina IDE-a).
       if (!doc.path || this.documents.isDirty(doc)) {
-        if (!(await this.documents.save(doc))) return undefined;
+        this.saving = true;
+        try {
+          if (!(await this.documents.save(doc))) return undefined;
+        } finally {
+          this.saving = false;
+        }
       }
       this.panel.show('output');
       this.panel.appendLine(`\n▶ ${doc.name}   ${new Date().toLocaleTimeString('sr-Latn-RS')}`, 'system');
       this.runDoc = doc;
       this.runId = null;
-      this._expecting = true;
+      const pending = [];
+      this.pending = pending;
       this._setRunning(true);
       try {
-        const id = await this.api.runJava(doc.path);
-        if (this.runId === null) this.runId = id;
+        const id = await this.api.runProgram(doc.path);
+        if (this.pending !== pending) return undefined;
+        this.pending = null;
+        this.runId = id;
+        pending.forEach((event) => this._onEvent(event));
       } catch (err) {
-        this._expecting = false;
+        if (this.pending !== pending) return undefined;
+        this.pending = null;
         this._setRunning(false);
         this.panel.appendLine(`✖ ${VK.errorMessage(err)}`, 'error');
       }
@@ -61,7 +74,7 @@
     }
 
     stop() {
-      if (this.running) this.api.stopJava();
+      if (this.running) this.api.stopProgram();
     }
 
     sendInput(text) {
@@ -71,8 +84,6 @@
     }
 
     _onEvent(event) {
-      // Prvi događaj može da stigne pre nego što invoke vrati runId.
-      if (this.runId === null && this._expecting) this.runId = event.runId;
       if (event.runId !== this.runId) return;
       const panel = this.panel;
 
@@ -109,7 +120,7 @@
           break;
 
         case 'exit': {
-          this._expecting = false;
+          this.runId = null;
           this._setRunning(false);
           if (event.stopped) panel.appendLine('■ Zaustavljeno.', 'system');
           else if (event.phase === 'run') {

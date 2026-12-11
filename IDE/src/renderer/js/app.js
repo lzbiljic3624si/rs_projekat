@@ -26,7 +26,7 @@
     if (!api) {
       throw new Error(
         'window.electronAPI ne postoji — preload skripta nije učitana.\n' +
-          'Proverite src/preload/preload.js i konzolu u DevTools-u (F12).',
+          'Proverite src/preload/preload.js i konzolu u DevTools-u (Ctrl+Shift+I).',
       );
     }
     const info = await api.getAppInfo();
@@ -69,10 +69,11 @@
     const explorer = new VK.ExplorerView({ treeContainer: VK.$('explorer-tree'), rootLabel: VK.$('explorer-root-name'), api, documents });
     const statusbar = new VK.StatusBarView({ editor, documents, vim, lint, panel, run, presenter, commands: VK.commands });
 
-    // Sve je dostupno i iz DevTools konzole (F12), za eksperimente na času:
+    // Sve je dostupno i iz DevTools konzole, za eksperimente na času:
     //   RCode.app.editor.getValue()   RCode.app.monaco.editor.getModelMarkers({})
     const app = { api, info, monaco, MonacoVim, editor, documents, lint, vim, panel, run, layout, presenter, tabs, explorer, statusbar };
     VK.registerJavaLanguage(app);
+    VK.registerProjectLanguage(app);
     app.terminal = new VK.TerminalView({ api, panel, explorer });
     VK.app = app;
     app.exam = new VK.ExamView(app);
@@ -239,7 +240,7 @@
     reg('view.presenterMode', 'Prezentacijski mod (veliki font + tasteri)', () => presenter.toggle());
 
     // --- Pokreni ------------------------------------------------------------------------
-    reg('run.start', 'Pokreni Java program', () => run.start());
+    reg('run.start', 'Pokreni program ili projekat', () => run.start());
     reg('run.stop', 'Zaustavi program', () => run.stop());
     reg('run.check', 'Proveri kompajlerom (javac)', async () => {
       const doc = documents.active;
@@ -323,7 +324,7 @@
 
   const SHORTCUTS = `
 === Prečice ===
-  F5 / Shift+F5           pokreni / zaustavi Java program
+  F5 / Shift+F5           pokreni / zaustavi program ili projekat
   Ctrl+S                  sačuvaj (+ provera kompajlerom javac)
   Ctrl+Shift+B            provera kompajlerom (bez pokretanja)
   F1, Ctrl+Shift+P        paleta komandi (sve RCode komande počinju sa "RCode:")
@@ -331,7 +332,8 @@
   Ctrl+Shift+M / U        Problemi / Izlaz
   F8 / Shift+F8           sledeći / prethodni problem u fajlu (Monaco)
   F9                      prezentacijski mod (veliki font + prikaz tastera)
-  F12                     DevTools (konzola: RCode.app.editor ...)
+  Ctrl+Space              predlozi u editoru         F12  idi na definiciju
+  Ctrl+Shift+I            DevTools
 
 === Vim (kad je uključen) ===
   i  a  o                 unos pre kursora / posle / u novom redu   Esc  nazad u NORMAL

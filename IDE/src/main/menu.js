@@ -104,7 +104,7 @@ function buildMenuTemplate({ platform, send, vimEnabled = true }) {
     {
       label: label('P&okreni'),
       submenu: [
-        { label: 'Pokreni Java program', accelerator: 'F5', click: cmd('run.start') },
+        { label: 'Pokreni program ili projekat', accelerator: 'F5', click: cmd('run.start') },
         { label: 'Zaustavi', accelerator: 'Shift+F5', click: cmd('run.stop') },
         { type: 'separator' },
         { label: 'Proveri kompajlerom (:make)', accelerator: 'CmdOrCtrl+Shift+B', click: cmd('run.check') },

@@ -44,6 +44,8 @@ let applicationMenu = null;
 let trustedUrl = 'file:///nepoznato';
 
 class FakeWebContents extends EventEmitter {
+  mainFrame = { url: '' };
+
   send(channel, payload) {
     for (const listener of rendererListeners.get(channel) || []) listener({ sender: 'fake' }, payload);
   }
@@ -71,6 +73,7 @@ class FakeBrowserWindow extends EventEmitter {
   loadFile(file) {
     this.loadedFile = file;
     trustedUrl = pathToFileURL(file).href;
+    this.webContents.mainFrame.url = trustedUrl;
     return Promise.resolve();
   }
   show() {}
@@ -129,7 +132,10 @@ Module._load = function load(request, parent, isMain) {
 };
 
 // Događaj kao da dolazi iz naše stranice (ili sa strane adrese, za bezbednosni test).
-const eventFrom = (url) => ({ senderFrame: { url } });
+const eventFrom = (url) => {
+  const sender = windows[0]?.webContents;
+  return { sender, senderFrame: sender?.mainFrame.url === url ? sender.mainFrame : { url } };
+};
 
 /** Izvršava preload.js kao u sandbox-u i vraća window.electronAPI. */
 function loadPreload({ senderUrl } = {}) {
@@ -221,6 +227,10 @@ test('electronAPI: pristup van otvorenog foldera je odbijen', async () => {
 test('IPC poruke sa strane adrese se odbijaju', async () => {
   const api = loadPreload({ senderUrl: 'https://napadac.example' });
   await assert.rejects(api.getAppInfo(), /nepoznatog izvora/);
+  await assert.rejects(api.runProgram(path.join(EXAMPLES, 'Zdravo.java')), /nepoznatog izvora/);
+  await assert.rejects(loadPreload().runProgram(path.join(os.tmpdir(), 'izvan.js')), /Pristup odbijen/);
+  await assert.rejects(api.projectLanguage(EXAMPLES, path.join(EXAMPLES, 'main.cpp'), [], 'sync'), /nepoznatog izvora/);
+  await assert.rejects(loadPreload().projectLanguage(EXAMPLES, path.join(os.tmpdir(), 'izvan.cpp'), [], 'sync'), /Pristup odbijen/);
 });
 
 test('stanje "nesačuvano" i Vim čekboks u meniju', () => {
@@ -247,11 +257,12 @@ test('electronAPI: F5 tok od preload-a do Jave i nazad (događaji preko webConte
       }
     });
   });
-  const runId = await api.runJava(path.join(EXAMPLES, 'Zdravo.java'));
+  const runId = await api.runProgram(path.join(EXAMPLES, 'Zdravo.java'));
   await done;
   assert.ok(events.every((e) => e.runId === runId));
   const stdout = events.filter((e) => e.type === 'output').flatMap((e) => e.segments).map((s) => s.text).join('');
   assert.match(stdout, /Zdravo, Đorđe!/);
+  assert.ok(events.some((event) => event.type === 'compiled' && event.ok));
   assert.equal(events.at(-1).code, 0);
   return undefined;
 });

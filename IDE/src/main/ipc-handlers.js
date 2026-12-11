@@ -26,8 +26,11 @@
 'use strict';
 
 const path = require('node:path');
+const { realpathSync } = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { initialIdentity } = require('./exam-platform');
+const { SOURCE_EXTENSIONS } = require('./run-target');
+const { fileFromUri } = require('./project-language-servers');
 
 /**
  * Da li poruka dolazi iz NAŠE stranice? Aplikacija učitava samo lokalni
@@ -51,12 +54,20 @@ function isTrustedSender(event) {
  * @param {(enabled: boolean) => void} deps.onVimStateChanged
  */
 function registerIpcHandlers(deps) {
-  const { ipcMain, dialog, getWindow, workspace, toolchain, exam, terminal, javaLanguage, rendererFile,
+  const { ipcMain, dialog, getWindow, workspace, toolchain, programs, exam, terminal, javaLanguage, projectLanguages, rendererFile,
     appInfo, onDirtyChanged, onVimStateChanged } = deps;
   // Poslednji folder iz dijaloga. Od Electron 43 dijalog bez defaultPath otvara
   // "Downloads", pa sami pamtimo gde je korisnik bio.
   let lastDirectory = appInfo.examplesDir;
   let terminalDirectory;
+  let activeRun;
+
+  const assertRun = (file) => exam.assertCanRun(workspace.assertAllowed(file));
+  const assertProjectFile = (file) => {
+    assertRun(file);
+    assertRun(realpathSync(file));
+    return file;
+  };
 
   /** ipcMain.handle sa proverom pošiljaoca. Bačena greška stiže u renderer kao odbijen Promise. */
   const handle = (channel, fn, trusted = isTrustedSender) =>
@@ -93,7 +104,7 @@ function registerIpcHandlers(deps) {
       defaultPath: lastDirectory,
       properties: ['openFile'],
       filters: [
-        { name: 'Java', extensions: ['java'] },
+        { name: 'Izvorni fajlovi', extensions: SOURCE_EXTENSIONS },
         { name: 'Svi fajlovi', extensions: ['*'] },
       ],
     });
@@ -131,6 +142,43 @@ function registerIpcHandlers(deps) {
     return Boolean(contents && event.sender === contents && event.senderFrame === contents.mainFrame &&
       event.senderFrame?.url === pathToFileURL(rendererFile).href);
   };
+  handle('language:reset', () => projectLanguages.dispose(), terminalSender);
+  handle('language:project', async (root, file, documents, method, position) => {
+    const directory = workspace.assertAllowed(root);
+    if (!workspace.roots.has(directory)) throw new Error('Prvo otvorite folder projekta.');
+    const physicalRoot = realpathSync(directory);
+    const protectedExam = (location) => ['ispiti', 'pregledi'].some((name) =>
+      exam.contains(path.join(exam.dataPath(), name), location));
+    if (protectedExam(directory) || protectedExam(physicalRoot)) return null;
+    workspace.assertAllowed(physicalRoot);
+    const withinProject = (location) => {
+      const absolute = workspace.assertAllowed(location);
+      const physical = realpathSync(absolute);
+      if (!exam.contains(directory, absolute) || !exam.contains(physicalRoot, physical) || protectedExam(physical)) {
+        throw new Error('Fajl mora biti u otvorenom projektu.');
+      }
+      return absolute;
+    };
+    const target = withinProject(file);
+    if (!Array.isArray(documents) || documents.length > 200 ||
+        (method !== 'sync' && ![position?.line, position?.character].every((value) => Number.isSafeInteger(value) && value >= 0))) {
+      throw new Error('Neispravan zahtev jezičke analize.');
+    }
+    let chars = 0;
+    const snapshots = documents.map((doc) => {
+      if (typeof doc?.text !== 'string' || (chars += doc.text.length) > 10_000_000 ||
+          !Number.isSafeInteger(doc.version) || doc.version < 1) throw new Error('Neispravni otvoreni dokumenti.');
+      return { file: withinProject(doc.file), text: doc.text, version: doc.version };
+    });
+    const result = await projectLanguages.feature(directory, target, snapshots, method, position, (event) => {
+      const win = getWindow();
+      if (win && !win.isDestroyed()) win.webContents.send('language:diagnostics', event);
+    });
+    if (method !== 'definition' || !result || result.unavailable) return result;
+    return (Array.isArray(result) ? result : [result]).filter((item) => {
+      try { return Boolean(withinProject(fileFromUri(item.uri || item.targetUri))); } catch { return false; }
+    });
+  }, terminalSender);
   handle('terminal:start', (cwd, cols, rows) => {
     const contents = getWindow().webContents;
     const directory = exam.assertCanRun(workspace.assertAllowed(cwd ?? appInfo.examplesDir));
@@ -155,6 +203,9 @@ function registerIpcHandlers(deps) {
     return project;
   });
   handle('exam:sync', (final, poIsteku) => {
+    if (final === true && activeRun && exam.active && exam.contains(exam.active.directory, activeRun.file)) {
+      activeRun.runner.stop();
+    }
     if (final === true && terminalDirectory && exam.active && exam.contains(exam.active.directory, terminalDirectory)) {
       terminal.dispose();
       terminalDirectory = null;
@@ -226,20 +277,51 @@ function registerIpcHandlers(deps) {
     return javaLanguage.feature(directory, importBuilds, snapshots, target, method, position);
   }, terminalSender);
 
-  handle('java:run', (file) => {
-    const target = exam.assertCanRun(workspace.assertAllowed(file));
-    return toolchain.run(target, (event) => {
-      // Događaji stižu dok program radi -> šaljemo ih prozoru (varijanta 3).
+  const startRun = (file, javaOnly = false) => {
+    activeRun?.runner.stop();
+    const target = assertRun(file);
+    const java = path.extname(target).toLowerCase() === '.java';
+    if (javaOnly && !java) throw new Error('Otvorite Java fajl.');
+    if (!java) assertProjectFile(target);
+
+    const runner = java ? toolchain : programs;
+    const current = { runner, file: target };
+    activeRun = current;
+    const emit = (event) => {
+      if (event.type === 'exit' && activeRun === current) activeRun = null;
       const win = getWindow();
       if (win && !win.isDestroyed()) win.webContents.send('java:run-event', event);
-    });
-  });
+    };
+    if (java) return toolchain.run(target, emit);
 
-  on('java:stop', () => toolchain.stop());
+    return programs.run(target, {
+      canInspect: (directory) => {
+        if (!workspace.isAllowed(directory)) return false;
+        try {
+          assertProjectFile(directory);
+          return true;
+        } catch {
+          return false;
+        }
+      },
+      assertProjectFile,
+      assertRun: (location) => {
+        if (location === path.dirname(target) && !workspace.isAllowed(location)) {
+          exam.assertCanRun(location);
+          return;
+        }
+        assertProjectFile(location);
+      },
+    }, emit);
+  };
+  handle('java:run', (file) => startRun(file, true));
+  handle('program:run', (file) => startRun(file), terminalSender);
+
+  on('java:stop', () => activeRun?.runner.stop());
   on('java:stdin', (text) => {
-    if (typeof text === 'string') toolchain.writeStdin(text);
+    if (typeof text === 'string') activeRun?.runner.writeStdin(text);
   });
-  on('java:stdin-close', () => toolchain.closeStdin());
+  on('java:stdin-close', () => activeRun?.runner.closeStdin());
 
   // ---- Stanje prozora ---------------------------------------------------------------
   on('app:set-dirty', (dirty) => onDirtyChanged(!!dirty));

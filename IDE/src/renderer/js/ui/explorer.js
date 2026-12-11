@@ -10,8 +10,9 @@
   'use strict';
   const VK = (window.RCode = window.RCode || {});
 
-  VK.ExplorerView = class ExplorerView {
+  VK.ExplorerView = class ExplorerView extends VK.Emitter {
     constructor({ treeContainer, rootLabel, api, documents }) {
+      super();
       this.tree = treeContainer;
       this.rootLabel = rootLabel;
       this.api = api;
@@ -23,6 +24,7 @@
     /** Postavlja koren stabla (npr. posle "Otvori folder"). */
     async setRoot(dirPath, name) {
       this.root = { path: dirPath, name: name || VK.basename(dirPath), type: 'directory', expanded: true, children: null };
+      this.emit('root-changed');
       await this._load(this.root);
       this.render();
     }

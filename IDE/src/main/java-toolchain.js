@@ -363,12 +363,14 @@ class JavaToolchain {
     (async () => {
       try {
         const info = await this.detect();
+        controller.signal.throwIfAborted();
         if (!info.available) {
           emit({ type: 'notice', level: 'error', text: `JDK nije pronađen: ${info.reason}` });
           emit({ type: 'exit', phase: 'compile', code: null });
           return;
         }
         state.outDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'vimkod-run-'));
+        controller.signal.throwIfAborted();
 
         // --- 1) Kompajliranje -------------------------------------------------
         emit({ type: 'phase', phase: 'compile', command: `javac ${path.basename(file)}` });
@@ -396,6 +398,7 @@ class JavaToolchain {
 
         // --- 2) Pokretanje ----------------------------------------------------
         const source = await fsp.readFile(file, 'utf8');
+        controller.signal.throwIfAborted();
         const className = detectMainClass(source, path.basename(file, path.extname(file)));
         const fqcn = compiled.packageName ? `${compiled.packageName}.${className}` : className;
         const args = [...UTF8_JVM_OPTIONS, '-cp', state.outDir, fqcn];
@@ -454,8 +457,8 @@ class JavaToolchain {
           this.#cleanup(state);
         });
       } catch (err) {
-        emit({ type: 'notice', level: 'error', text: err.message });
-        emit({ type: 'exit', phase: 'compile', code: null });
+        if (!state.stopped) emit({ type: 'notice', level: 'error', text: err.message });
+        emit({ type: 'exit', phase: 'compile', code: null, stopped: state.stopped });
         this.#cleanup(state);
       }
     })();
