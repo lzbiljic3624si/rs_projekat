@@ -52,6 +52,7 @@ class RasporedCrudHttpTest {
     @MockitoBean ZadatakService zadatakService;
     @MockitoBean KomentarService komentarService;
     @MockitoBean MonitoringService monitoringService;
+    @MockitoBean PocetniRepoService pocetniRepoService;
     @MockitoBean(name = "pristupService") PristupService pristupService;
 
     private Rok rok;

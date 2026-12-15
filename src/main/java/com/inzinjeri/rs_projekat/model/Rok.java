@@ -2,6 +2,8 @@ package com.inzinjeri.rs_projekat.model;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 @Entity
 @Data
@@ -18,6 +20,10 @@ public class Rok {
     private String naziv;
     @Column(nullable = false)
     private Integer skolskaGodina;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    private VrstaProvere vrsta;
 
     private String repoPutanja;
 }

@@ -26,22 +26,35 @@ public class MonitoringService {
     @Transactional(readOnly = true)
     public MonitoringResponse zaTermin(Long terminId) {
         // Nepostojeći termin prijavljujemo i kada za njega nema prijava ni radova.
-        termini.findById(terminId)
+        var termin = termini.findById(terminId)
                 .orElseThrow(() -> new ResourceNotFoundException("Termin ne postoji"));
 
         // Ključ je ID studenta: svaki prijavljeni student ulazi u pregled samo jednom.
         // LinkedHashMap čuva redosled u kome su prijave pronađene.
         Map<Long, StudentNaTerminu> studenti = new LinkedHashMap<>();
-        prijave.findByGrupa_Termin_Id(terminId).forEach(prijava ->
-                studenti.putIfAbsent(prijava.getStudent().getId(),
-                        new StudentNaTerminu(EntityMappers.toResponse(prijava.getStudent()), null)));
+        if (!termin.jeKolokvijum()) {
+            prijave.findByGrupa_Termin_Id(terminId).forEach(prijava ->
+                    studenti.putIfAbsent(prijava.getStudent().getId(),
+                            new StudentNaTerminu(EntityMappers.toResponse(prijava.getStudent()), null)));
+            if (termin.getPredmet() != null && termin.getRok() != null) {
+                prijave.findByGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(
+                        termin.getPredmet().getId(), termin.getRok().getId())
+                        .forEach(prijava -> studenti.putIfAbsent(prijava.getStudent().getId(),
+                                new StudentNaTerminu(EntityMappers.toResponse(prijava.getStudent()), null)));
+                prijave.findByPredmet_IdAndRok_Id(termin.getPredmet().getId(), termin.getRok().getId())
+                        .forEach(prijava -> studenti.putIfAbsent(prijava.getStudent().getId(),
+                                new StudentNaTerminu(EntityMappers.toResponse(prijava.getStudent()), null)));
+            }
+        }
 
         // Ako student ima više radova, prikazuje se njegov najdalji status:
         // PREUZET -> PREDAT -> OCENJEN. Rad bez prijavljenog studenta se preskače.
         radovi.findByZadatak_Grupa_Termin_Id(terminId).forEach(rad -> {
             Long studentId = rad.getStudent().getId();
             StudentNaTerminu prethodni = studenti.get(studentId);
-            if (prethodni != null && (prethodni.status() == null
+            if (termin.jeKolokvijum() && prethodni == null) {
+                studenti.put(studentId, new StudentNaTerminu(EntityMappers.toResponse(rad.getStudent()), rad.getStatus()));
+            } else if (prethodni != null && (prethodni.status() == null
                     || rad.getStatus().ordinal() > prethodni.status().ordinal())) {
                 studenti.put(studentId, new StudentNaTerminu(prethodni.student(), rad.getStatus()));
             }

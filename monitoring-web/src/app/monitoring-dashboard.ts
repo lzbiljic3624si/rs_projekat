@@ -9,10 +9,11 @@ import {
   inject,
   linkedSignal,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
-import { MonitoringSession } from './monitoring-session';
 import { ExamPreparation } from './exam-preparation';
+import { SkolskaGodinaPipe } from './skolska-godina.pipe';
 
 interface ImenovaniIzbor {
   id: number;
@@ -25,6 +26,7 @@ interface Rok extends ImenovaniIzbor {
 
 interface Termin {
   id: number;
+  vrsta: 'ISPIT' | 'KOLOKVIJUM';
   ucionica: ImenovaniIzbor | null;
   datum: string;
   vremePocetka: string;
@@ -39,8 +41,11 @@ interface StudentNaTerminu {
     smer: string;
     brIndeksa: string;
   };
-  status: 'PREUZET' | 'PREDAT' | 'OCENJEN' | null;
+  status: StatusRada | null;
 }
+
+type StatusRada = 'PREUZET' | 'PREDAT' | 'OCENJEN';
+type KljucGrupe = StatusRada | 'NIJE';
 
 interface MonitoringResponse {
   ukupnoPrijavljenih: number;
@@ -53,11 +58,10 @@ interface MonitoringResponse {
 
 @Component({
   selector: 'app-monitoring-dashboard',
-  imports: [DatePipe, ExamPreparation],
+  imports: [DatePipe, ExamPreparation, SkolskaGodinaPipe],
   templateUrl: './monitoring-dashboard.html',
 })
 export class MonitoringDashboard {
-  protected readonly sesija = inject(MonitoringSession);
   private readonly naslov = viewChild.required<ElementRef<HTMLHeadingElement>>('naslov');
 
   protected readonly ucionice = httpResource<ImenovaniIzbor[]>(() => '/api/ucionice');
@@ -93,6 +97,9 @@ export class MonitoringDashboard {
     },
   });
   protected readonly prikaziPripremu = signal(false);
+  protected readonly vrstaTermina = computed(() =>
+    this.terminiUcionice().find((termin) => String(termin.id) === this.terminId())?.vrsta ?? 'ISPIT',
+  );
   protected readonly pripremaRadi = signal(false);
   protected readonly monitoring = httpResource<MonitoringResponse>(() => {
     const id = this.terminId();
@@ -118,6 +125,53 @@ export class MonitoringDashboard {
   };
   protected readonly osvezavanjeSekundi = 5;
 
+  // Redosled table: prvo oni kojima treba pažnja, pa tok rada.
+  private readonly redosledGrupa: { kljuc: KljucGrupe; naziv: string }[] = [
+    { kljuc: 'NIJE', naziv: 'Nisu preuzeli' },
+    { kljuc: 'PREUZET', naziv: 'Rade' },
+    { kljuc: 'PREDAT', naziv: 'Predali' },
+    { kljuc: 'OCENJEN', naziv: 'Ocenjeni' },
+  ];
+  protected readonly grupe = computed(() => {
+    const studenti = this.monitoring.hasValue() ? this.monitoring.value().studenti : [];
+    return this.redosledGrupa.map((grupa) => ({
+      ...grupa,
+      broj: studenti.filter((red) => (red.status ?? 'NIJE') === grupa.kljuc).length,
+    }));
+  });
+  // Jedna sortirana lista (ne tbody po grupi) da red zadrži isti DOM čvor kad promeni status.
+  protected readonly sortiraniStudenti = computed(() => {
+    if (!this.monitoring.hasValue()) return [];
+    const mesto = (red: StudentNaTerminu) =>
+      this.redosledGrupa.findIndex((grupa) => grupa.kljuc === (red.status ?? 'NIJE'));
+    return this.monitoring
+      .value()
+      .studenti.map((red, i) => ({ red, i, mesto: mesto(red) }))
+      .sort((a, b) => a.mesto - b.mesto || a.i - b.i)
+      .map(({ red }, i, svi) => ({
+        ...red,
+        kljucGrupe: (red.status ?? 'NIJE') as KljucGrupe,
+        pocetakGrupe: i > 0 && svi[i - 1].mesto !== svi[i].mesto,
+      }));
+  });
+
+  // Studenti kojima se status promenio od poslednjeg pogleda profesora.
+  protected readonly izmenjeni = signal<ReadonlySet<number>>(new Set());
+  private prethodniStatusi = new Map<number, StatusRada | null>();
+
+  protected readonly izborOtvoren = linkedSignal(() => !this.terminId());
+  protected readonly izabrano = computed(() => {
+    const naziv = <T extends { id: number }>(lista: T[] | undefined, id: string) =>
+      lista?.find((stavka) => String(stavka.id) === id);
+    return {
+      ucionica: naziv(this.ucionice.value(), this.ucionicaId())?.naziv,
+      predmet: naziv(this.predmeti(), this.predmetId())?.naziv,
+      rok: naziv(this.rokovi.value(), this.rokId()),
+      termin: naziv(this.terminiUcionice(), this.terminId()),
+    };
+  });
+  private readonly prvoPolje = viewChild.required<ElementRef<HTMLSelectElement>>('ucionica');
+
   constructor() {
     afterNextRender(() => this.naslov().nativeElement.focus());
     effect((cleanup) => {
@@ -128,6 +182,35 @@ export class MonitoringDashboard {
       }, this.osvezavanjeSekundi * 1_000);
       cleanup(() => clearInterval(interval));
     });
+    effect(() => {
+      this.terminId();
+      untracked(() => {
+        this.prethodniStatusi = new Map();
+        this.izmenjeni.set(new Set());
+      });
+    });
+    effect(() => {
+      if (!this.monitoring.hasValue()) return;
+      const studenti = this.monitoring.value().studenti;
+      untracked(() => {
+        const nove = new Set(this.izmenjeni());
+        for (const { student, status } of studenti) {
+          const ranije = this.prethodniStatusi.get(student.id);
+          if (ranije !== undefined && ranije !== status) nove.add(student.id);
+        }
+        this.prethodniStatusi = new Map(studenti.map((red) => [red.student.id, red.status]));
+        this.izmenjeni.set(nove);
+      });
+    });
+  }
+
+  protected oznaciVidjeno() {
+    this.izmenjeni.set(new Set());
+  }
+
+  protected promeniTermin() {
+    this.izborOtvoren.set(true);
+    setTimeout(() => this.prvoPolje().nativeElement.focus());
   }
 
   protected ponoviUcitavanjeIzbora() {

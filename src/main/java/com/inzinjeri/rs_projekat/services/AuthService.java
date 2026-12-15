@@ -37,7 +37,7 @@ public class AuthService {
     private final JwtEncoder jwtEncoder;
     private final SecurityProperties securityProperties;
 
-    public record Prijava(String token, Instant istice, Uloga uloga) {
+    public record Prijava(String token, Instant istice, Uloga uloga, boolean profesor) {
     }
 
     @Transactional
@@ -111,6 +111,8 @@ public class AuthService {
             }
 
             claims.claim(CLAIM_PROFESOR_ID, korisnik.getProfesor().getId());
+        } else if (SecurityConfig.superadminJeProfesor(korisnik)) {
+            claims.claim(CLAIM_PROFESOR_ID, korisnik.getProfesor().getId());
         }
 
         // Potpisujemo i generišemo JWT token.
@@ -120,6 +122,7 @@ public class AuthService {
                 JwtEncoderParameters.from(header, claims.build())
         ).getTokenValue();
 
-        return new Prijava(token, istice, korisnik.getUloga());
+        boolean profesor = korisnik.getUloga() == Uloga.PROFESOR || SecurityConfig.superadminJeProfesor(korisnik);
+        return new Prijava(token, istice, korisnik.getUloga(), profesor);
     }
 }

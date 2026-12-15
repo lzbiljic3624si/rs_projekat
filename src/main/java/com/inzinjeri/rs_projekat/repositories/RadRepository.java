@@ -43,6 +43,9 @@ public interface RadRepository extends JpaRepository<Rad, Long> {
 
     boolean existsByStudent_IdAndZadatak_Grupa_Id(Long studentId, Long grupaId);
 
+    boolean existsByStudent_IdAndZadatak_Grupa_Termin_Predmet_IdAndZadatak_Grupa_Termin_Rok_Id(
+            Long studentId, Long predmetId, Long rokId);
+
     boolean existsByZadatak_Grupa_Id(Long grupaId);
 
     List<Rad> findByZadatak_Grupa_Termin_Id(Long terminId);

@@ -1,6 +1,7 @@
 
 package com.inzinjeri.rs_projekat.config;
 
+import com.inzinjeri.rs_projekat.model.Korisnik;
 import com.inzinjeri.rs_projekat.model.Uloga;
 import com.inzinjeri.rs_projekat.repositories.KorisnikRepository;
 import com.inzinjeri.rs_projekat.services.AuthService;
@@ -13,6 +14,8 @@ import org.springframework.http.HttpMethod;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -29,6 +32,7 @@ import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
@@ -37,6 +41,7 @@ import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import javax.crypto.SecretKey;
+import java.util.ArrayList;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -61,6 +66,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/error").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/superadmin/rokovi").hasRole(Uloga.SUPERADMIN.name())
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/predmet/add",
@@ -112,13 +118,23 @@ public class SecurityConfig {
             if (!(id instanceof Number broj) || broj.longValue() <= 0) {
                 throw new InvalidBearerTokenException("Token nema ispravan identitet naloga");
             }
-            korisnici.getObject().findById(broj.longValue())
+            Korisnik korisnik = korisnici.getObject().findById(broj.longValue())
                     .filter(k -> jwt.getSubject() != null && jwt.getSubject().equals(k.getEmail())
                             && k.getUloga() != null
                             && k.getUloga().name().equals(jwt.getClaim(CLAIM_ULOGA)))
                     .orElseThrow(() -> new InvalidBearerTokenException("Token vise ne odgovara nalogu"));
-            return converter.convert(jwt);
+            AbstractAuthenticationToken token = converter.convert(jwt);
+            if (!superadminJeProfesor(korisnik)) return token;
+            // Pravo profesora citamo iz baze pri svakom zahtevu, pa skidanje veze odmah vazi.
+            List<GrantedAuthority> uloge = new ArrayList<>(token.getAuthorities());
+            uloge.add(new SimpleGrantedAuthority("ROLE_" + Uloga.PROFESOR.name()));
+            return new JwtAuthenticationToken(jwt, uloge, token.getName());
         };
+    }
+
+    /** Superadmin dobija i prava profesora samo kada je nalog vezan za profesora. */
+    public static boolean superadminJeProfesor(Korisnik korisnik) {
+        return korisnik.getUloga() == Uloga.SUPERADMIN && korisnik.getProfesor() != null;
     }
 
     @Bean

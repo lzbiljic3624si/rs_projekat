@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest({PredmetController.class, PrijavaController.class, RadController.class,
         RokController.class, UcionicaController.class, TerminController.class, GrupaController.class,
-        ZadatakController.class})
+        ZadatakController.class, PocetniRepoController.class})
 @Import({SecurityConfig.class, PristupService.class})
 class AutorizacijaHttpTest {
     @Autowired private MockMvc mvc;
@@ -40,6 +40,7 @@ class AutorizacijaHttpTest {
     @MockitoBean private com.inzinjeri.rs_projekat.services.RadnaKopijaService kopije;
     @MockitoBean private RasporedService raspored;
     @MockitoBean private ZadatakService zadaci;
+    @MockitoBean private PocetniRepoService pocetniRepo;
     @MockitoBean private PredajePredmetRepository predaje;
     @MockitoBean private TerminRepository termini;
     @MockitoBean private GrupaRepository grupe;
@@ -52,6 +53,7 @@ class AutorizacijaHttpTest {
     void podaci() {
         Predmet predmet = new Predmet(); predmet.setId(4L);
         Termin termin = new Termin(); termin.setId(7L); termin.setPredmet(predmet);
+        Rok rok = new Rok(); rok.setId(2L); termin.setRok(rok);
         Grupa grupa = new Grupa(); grupa.setId(3L); grupa.setTermin(termin);
         Zadatak zadatak = new Zadatak(); zadatak.setId(5L); zadatak.setGrupa(grupa);
         Student student = new Student(); student.setId(1L); student.setEmail("student@test.rs");
@@ -63,7 +65,7 @@ class AutorizacijaHttpTest {
         when(zadatakRepository.findById(5L)).thenReturn(Optional.of(zadatak));
         when(radRepository.findById(9L)).thenReturn(Optional.of(rad));
         when(studenti.pronadjiPoEmailu("student@test.rs")).thenReturn(Optional.of(student));
-        when(prijavljeni.existsByStudent_IdAndGrupa_Id(1L, 3L)).thenReturn(true);
+        when(prijavljeni.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(1L, 4L, 2L)).thenReturn(true);
         when(predmeti.findById(4L)).thenReturn(predmet);
         when(predmeti.save(any())).thenReturn(predmet);
         when(radovi.predaj(any(), any())).thenReturn(rad);
@@ -94,6 +96,26 @@ class AutorizacijaHttpTest {
         mvc.perform(get("/api/zadaci/grupa/3").with(anonymous()))
                 .andExpect(status().isUnauthorized());
         verifyNoInteractions(zadaci);
+    }
+
+    @Test
+    void samoSuperadminMozeDaKreiraPocetniRepo() throws Exception {
+        String body = "{\"vrsta\":\"KOLOKVIJUM\",\"naziv\":\"1\",\"skolskaGodina\":\"2026/27\"}";
+        for (String uloga : List.of("PROFESOR", "STUDENT")) {
+            mvc.perform(post("/api/superadmin/rokovi").with(user("test@test.rs").roles(uloga))
+                    .contentType("application/json").content(body)).andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(pocetniRepo);
+        Rok rok = new Rok(); rok.setId(11L); rok.setNaziv("1"); rok.setSkolskaGodina(2026);
+        rok.setVrsta(VrstaProvere.KOLOKVIJUM);
+        rok.setRepoPutanja("https://github.com/owner/kolokvijum-1-2026-27");
+        when(pocetniRepo.kreiraj(any())).thenReturn(rok);
+        mvc.perform(post("/api/superadmin/rokovi").with(user("admin@test.rs").roles("SUPERADMIN"))
+                .contentType("application/json").content(body)).andExpect(status().isCreated());
+        mvc.perform(post("/api/superadmin/rokovi").with(user("admin@test.rs").roles("SUPERADMIN"))
+                .contentType("application/json").content("{\"vrsta\":\"ISPIT\",\"naziv\":\"januar\",\"skolskaGodina\":\"2026-27\"}"))
+                .andExpect(status().isBadRequest());
+        verify(pocetniRepo, times(1)).kreiraj(any());
     }
 
     @Test

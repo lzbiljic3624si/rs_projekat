@@ -1,11 +1,46 @@
-@if (sesija.aktivna()) {
-  <app-monitoring-dashboard />
+@if (vidiMonitoring() || vidiRok()) {
+  <header class="app-bar">
+    <div class="container app-bar-inner">
+      <span class="app-name">
+        Monitoring ispita
+        @if (vidiRok()) {
+          <span class="role-tag">Superadmin</span>
+        }
+      </span>
+      @if (vidiMonitoring() && vidiRok()) {
+        <nav class="app-nav" aria-label="Glavni meni">
+          <button
+            type="button"
+            [attr.aria-current]="ekran() === 'monitoring' ? 'page' : null"
+            (click)="ekran.set('monitoring')"
+          >
+            Monitoring
+          </button>
+          <button
+            type="button"
+            [attr.aria-current]="ekran() === 'rok' ? 'page' : null"
+            (click)="ekran.set('rok')"
+          >
+            Novi rok
+          </button>
+        </nav>
+      }
+      <button type="button" class="btn btn-outline-light" (click)="sesija.odjavi()">
+        Odjavi se
+      </button>
+    </div>
+  </header>
+  @if (ekran() === 'monitoring') {
+    <app-monitoring-dashboard />
+  } @else {
+    <app-superadmin-rok />
+  }
 } @else {
   <main class="login-layout">
     <section class="login-panel" aria-labelledby="naslov-prijave">
       <h1 id="naslov-prijave" #naslovPrijave tabindex="-1">Monitoring ispita</h1>
       <p class="text-secondary mb-4">
-        Prijavite se profesorskim nalogom za pregled napretka studenata.
+        Prijavite se profesorskim nalogom za monitoring ili superadmin nalogom za novi rok.
       </p>
 
       <form (submit)="prijavi($event)">

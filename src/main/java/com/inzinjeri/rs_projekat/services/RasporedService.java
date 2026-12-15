@@ -86,7 +86,13 @@ public class RasporedService {
                 && rokRepository.existsByNazivAndSkolskaGodina(request.getNaziv(), request.getSkolskaGodina())) {
             throw new ConflictException("Rok vec postoji");
         }
+        if (request.getVrsta() != null && request.getVrsta() != (rok.getVrsta() == null ? VrstaProvere.ISPIT : rok.getVrsta())) {
+            if (rok.getRepoPutanja() != null || terminRepository.existsByRok_Id(id)) {
+                throw new ConflictException("Vrsta roka sa repozitorijumom ili terminima se ne menja");
+            }
+        }
         poveziRepo(rok, request.getRepoPutanja());
+        if (request.getVrsta() != null) rok.setVrsta(request.getVrsta());
         rok.setNaziv(request.getNaziv());
         rok.setSkolskaGodina(request.getSkolskaGodina());
         return rokRepository.save(rok);
@@ -165,6 +171,7 @@ public class RasporedService {
         Rok rok = new Rok();
         rok.setNaziv(request.getNaziv());
         rok.setSkolskaGodina(request.getSkolskaGodina());
+        rok.setVrsta(request.getVrsta() == null ? VrstaProvere.ISPIT : request.getVrsta());
         poveziRepo(rok, request.getRepoPutanja());
         return rokRepository.save(rok).getId();
     }
@@ -206,6 +213,7 @@ public class RasporedService {
         termin.setVremePocetak(izmena.getVremePocetak());
         termin.setVremeKraj(izmena.getVremeKraj());
         termin.setUcionica(izmena.getUcionica());
+        termin.setVrsta(izmena.getVrsta());
         return terminRepository.save(termin);
     }
 
@@ -225,6 +233,10 @@ public class RasporedService {
 
         Rok rok = rokRepository.findById(request.getRokId())
                 .orElseThrow(() -> new ResourceNotFoundException("Rok ne postoji"));
+        VrstaProvere vrsta = rok.getVrsta() == null ? VrstaProvere.ISPIT : rok.getVrsta();
+        if (request.getVrsta() != null && request.getVrsta() != vrsta) {
+            throw new ConflictException("Vrsta termina mora odgovarati vrsti roka");
+        }
 
         boolean preklapanje = izuzetiId == null
                 ? terminRepository.postojiPreklapanje(ucionica.getId(), request.getDatum(),
@@ -242,6 +254,7 @@ public class RasporedService {
         termin.setUcionica(ucionica);
         termin.setPredmet(predmet);
         termin.setRok(rok);
+        termin.setVrsta(vrsta);
 
         VremeTermina.proveriPrePocetka(termin, LocalDateTime.now(clock));
         return termin;

@@ -5,7 +5,9 @@ import lombok.Data;
 
 @Entity
 @Data
-@Table(name="prijavljenStudent", uniqueConstraints = @UniqueConstraint(columnNames = {"student_id", "grupa_id"}))
+@Table(name="prijavljenStudent", uniqueConstraints = {
+        @UniqueConstraint(columnNames = {"student_id", "grupa_id"}),
+        @UniqueConstraint(columnNames = {"student_id", "predmet_id", "rok_id"})})
 public class PrijavljenStudent {
 
     @Id
@@ -19,4 +21,12 @@ public class PrijavljenStudent {
     @ManyToOne
     @JoinColumn(name = "grupa_id")
     private Grupa grupa;
+
+    @ManyToOne
+    @JoinColumn(name = "predmet_id")
+    private Predmet predmet;
+
+    @ManyToOne
+    @JoinColumn(name = "rok_id")
+    private Rok rok;
 }

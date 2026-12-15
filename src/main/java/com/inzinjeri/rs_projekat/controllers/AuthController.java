@@ -25,7 +25,7 @@ public class AuthController {
     final AuthService authService;
 
     @PutMapping("/lozinka")
-    @PreAuthorize("hasAnyRole('STUDENT', 'PROFESOR')")
+    @PreAuthorize("hasAnyRole('STUDENT', 'PROFESOR', 'SUPERADMIN')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void promeniLozinku(@RequestBody @Valid PromenaLozinkeRequest request, Authentication auth) {
         authService.promeniLozinku(request, auth);

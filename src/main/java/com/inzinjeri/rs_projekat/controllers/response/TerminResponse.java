@@ -5,6 +5,7 @@ import lombok.Data;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import com.inzinjeri.rs_projekat.model.VrstaProvere;
 
 @Data
 public class TerminResponse {
@@ -15,4 +16,5 @@ public class TerminResponse {
     private UcionicaResponse ucionica;
     private PredmetResponse predmet;
     private RokResponse rok;
+    private VrstaProvere vrsta;
 }

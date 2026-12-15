@@ -34,6 +34,12 @@ class SeederTest {
 
     @Test
     void ispitRazvojaSoftveraImaTrazeneNalogePrijaveIPravaPristupa() throws Exception {
+        var superadmin = korisnici.findByEmail("superadmin@test.rs").orElseThrow();
+        assertEquals(Uloga.SUPERADMIN, superadmin.getUloga());
+        assertNull(superadmin.getStudent());
+        assertNull(superadmin.getProfesor());
+        assertTrue(passwordEncoder.matches("test-superadmin-lozinka-123", superadmin.getPasswordHash()));
+        assertNotEquals("test-superadmin-lozinka-123", superadmin.getPasswordHash());
         var termin = termini.findAll().stream()
                 .filter(t -> t.getPredmet().getNaziv().equals("Razvoj softvera"))
                 .findFirst().orElseThrow();
@@ -79,6 +85,7 @@ class SeederTest {
         seeder.run();
         assertEquals(brojNaloga, korisnici.count());
         assertEquals(brojPrijava, prijave.count());
+        assertEquals(superadmin.getPasswordHash(), korisnici.findByEmail("superadmin@test.rs").orElseThrow().getPasswordHash());
     }
 
     @Test

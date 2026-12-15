@@ -202,13 +202,15 @@ public class NalogService {
 
     @Transactional(readOnly = true)
     public List<Korisnik> sviNalozi() {
-        return korisnikRepository.findAll();
+        return korisnikRepository.findAll().stream().filter(nalog -> nalog.getUloga() != Uloga.SUPERADMIN).toList();
     }
 
     @Transactional(readOnly = true)
     public Korisnik nalog(Long id) {
-        return korisnikRepository.findById(id)
+        Korisnik nalog = korisnikRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Nalog nije pronadjen"));
+        if (nalog.getUloga() == Uloga.SUPERADMIN) throw new ForbiddenException("Superadmin nalog nije dostupan");
+        return nalog;
     }
 
     @Transactional(readOnly = true)
@@ -235,7 +237,8 @@ public class NalogService {
     }
 
     public void obrisiNalog(Long id) {
-        korisnikRepository.delete(nalog(id));
+        Korisnik nalog = nalog(id);
+        korisnikRepository.delete(nalog);
         korisnikRepository.flush();
     }
 

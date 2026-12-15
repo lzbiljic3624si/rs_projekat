@@ -10,5 +10,6 @@ public class RokRequest {
     private String naziv;
     @NotNull
     private Integer skolskaGodina;
+    private com.inzinjeri.rs_projekat.model.VrstaProvere vrsta;
     private String repoPutanja;
 }

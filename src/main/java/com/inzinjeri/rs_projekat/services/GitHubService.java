@@ -80,6 +80,37 @@ public class GitHubService {
         head(repo, branch);
     }
 
+    public String createPrivateRepository(String name) {
+        if (owner.isBlank() || token.isBlank()) {
+            throw new GitHubException(503, "GitHub nije podesen: potrebni su GITHUB_OWNER i GITHUB_TOKEN");
+        }
+        if (name == null || !name.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,79}")) {
+            throw new GitHubException(400, "Neispravan naziv repozitorijuma");
+        }
+        String type = requestPath(HttpMethod.GET, "/users/" + owner, null, false).path("type").asString("");
+        String endpoint;
+        if ("Organization".equals(type)) {
+            endpoint = "/orgs/" + owner + "/repos";
+        } else if ("User".equals(type)) {
+            String login = requestPath(HttpMethod.GET, "/user", null, false).path("login").asString("");
+            if (!owner.equalsIgnoreCase(login)) {
+                throw new GitHubException(403, "GitHub token ne pripada podesenom vlasniku");
+            }
+            endpoint = "/user/repos";
+        } else {
+            throw malformed();
+        }
+        JsonNode created = requestPath(HttpMethod.POST, endpoint,
+                Map.of("name", name, "private", true, "auto_init", true), false);
+        String repo = owner + "/" + name;
+        if (!created.path("private").asBoolean()
+                || !repo.equalsIgnoreCase(created.path("full_name").asString(""))
+                || created.path("default_branch").asString("").isBlank()) {
+            throw new GitHubException(502, "GitHub nije potvrdio privatni inicijalizovani repozitorijum");
+        }
+        return "https://github.com/" + repo;
+    }
+
     public List<UploadFile> fajlovi(String repo, String commit, String folder) {
         repositoryBranch(repo);
         return treeAt(repo, commit, folder).stream().filter(entry -> "blob".equals(entry.type()))
@@ -507,8 +538,12 @@ public class GitHubService {
 
     // Zajednicki HTTP poziv: ogranicava odgovor i prevodi GitHub greske u greske aplikacije.
     private JsonNode request(String repo, HttpMethod method, String suffix, Object body, boolean refUpdate) {
+        return requestPath(method, "/repos/" + repo + (suffix.isEmpty() ? "" : "/" + suffix), body, refUpdate);
+    }
+
+    private JsonNode requestPath(HttpMethod method, String path, Object body, boolean refUpdate) {
         try {
-            RestClient.RequestBodySpec request = client.method(method).uri("/repos/" + repo + (suffix.isEmpty() ? "" : "/" + suffix));
+            RestClient.RequestBodySpec request = client.method(method).uri(path);
             if (body != null) request.contentType(MediaType.APPLICATION_JSON).body(body);
             return request.exchange((httpRequest, response) -> {
                 int status = response.getStatusCode().value();

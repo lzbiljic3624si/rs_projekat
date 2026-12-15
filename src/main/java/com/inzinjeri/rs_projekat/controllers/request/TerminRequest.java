@@ -6,6 +6,7 @@ import lombok.Data;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import com.inzinjeri.rs_projekat.model.VrstaProvere;
 
 @Data
 public class TerminRequest {
@@ -22,4 +23,5 @@ public class TerminRequest {
     private Long predmetId;
     @NotNull
     private Long rokId;
+    private VrstaProvere vrsta;
 }

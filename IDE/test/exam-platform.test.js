@@ -36,6 +36,14 @@ test('professor can open filtered assignments and manage comments on read-only s
       case '/api/zadaci/predmet/4':
         assert.deepEqual(Object.fromEntries(url.searchParams), { rokId: '1', grupaId: '3' });
         return Response.json([{ id: 5 }]);
+      case '/api/prijave/predmet/4/rok/1': return Response.json([{ id: 11 }]);
+      case '/api/prijave/predmet/4/rok/1/spisak':
+        assert.equal(request.method, 'POST');
+        assert.deepEqual(JSON.parse(request.body), { emailovi: ['ana@test.rs'] });
+        return Response.json([{ id: 11 }]);
+      case '/api/prijave/delete/11':
+        assert.equal(request.method, 'DELETE');
+        return new Response(null, { status: 204 });
       case '/api/zadaci/5/download': return new Response(zip('// starter'));
       case '/api/rad/8/download': return new Response(zip('// submitted'));
       case '/api/komentar/rad/8':
@@ -52,6 +60,10 @@ test('professor can open filtered assignments and manage comments on read-only s
   const exam = new ExamPlatform({ workspace, dataPath: () => root, fetcher });
   assert.equal((await exam.login('profesor@example.com', 'password')).uloga, 'PROFESOR');
   assert.deepEqual(await exam.request('GET', '/zadaci/predmet/4?rokId=1&grupaId=3'), [{ id: 5 }]);
+  assert.deepEqual(await exam.request('GET', '/prijave/predmet/4/rok/1'), [{ id: 11 }]);
+  assert.deepEqual(await exam.request('POST', '/prijave/predmet/4/rok/1/spisak',
+    { emailovi: ['ana@test.rs'] }), [{ id: 11 }]);
+  assert.equal(await exam.request('DELETE', '/prijave/delete/11'), null);
   const starter = path.join(await exam.review(5, true), 'src', 'Main.java');
   const work = path.join(await exam.review(8), 'src', 'Main.java');
   assert.equal(await workspace.readTextFile(starter), '// starter');

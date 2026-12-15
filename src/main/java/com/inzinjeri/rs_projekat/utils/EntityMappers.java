@@ -10,7 +10,7 @@ public final class EntityMappers {
     }
 
     public static LoginResponse toLoginResponse(AuthService.Prijava prijava) {
-        return new LoginResponse(prijava.token(), prijava.istice(), prijava.uloga());
+        return new LoginResponse(prijava.token(), prijava.istice(), prijava.uloga(), prijava.profesor());
     }
 
     public static RokResponse toResponse(Rok rok) {
@@ -19,6 +19,7 @@ public final class EntityMappers {
         response.setId(rok.getId());
         response.setNaziv(rok.getNaziv());
         response.setSkolskaGodina(rok.getSkolskaGodina());
+        response.setVrsta(rok.getVrsta() == null ? VrstaProvere.ISPIT : rok.getVrsta());
         response.setRepoPutanja(rok.getRepoPutanja());
         return response;
     }
@@ -51,6 +52,7 @@ public final class EntityMappers {
         response.setUcionica(toResponse(termin.getUcionica()));
         response.setPredmet(toResponse(termin.getPredmet()));
         response.setRok(toResponse(termin.getRok()));
+        response.setVrsta(termin.efektivnaVrsta());
         return response;
     }
 
@@ -82,6 +84,8 @@ public final class EntityMappers {
         response.setId(prijava.getId());
         response.setStudent(toResponse(prijava.getStudent()));
         response.setGrupa(toResponse(prijava.getGrupa()));
+        response.setPredmet(toResponse(prijava.getPredmet()));
+        response.setRok(toResponse(prijava.getRok()));
         return response;
     }
 

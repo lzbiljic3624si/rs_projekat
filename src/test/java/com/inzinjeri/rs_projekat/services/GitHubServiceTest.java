@@ -93,6 +93,31 @@ class GitHubServiceTest {
     }
 
     @Test
+    void createsPrivateInitializedRepositoryForConfiguredUser() {
+        replies.add(new Reply("GET", "/users/owner", 200, "{\"type\":\"User\"}"));
+        replies.add(new Reply("GET", "/user", 200, "{\"login\":\"owner\"}"));
+        replies.add(new Reply("POST", "/user/repos", 201,
+                "{\"private\":true,\"full_name\":\"owner/ispit-januar-2026-27\",\"default_branch\":\"main\"}"));
+
+        assertEquals("https://github.com/owner/ispit-januar-2026-27",
+                service.createPrivateRepository("ispit-januar-2026-27"));
+        JsonNode body = mapper.readTree(calls.get(2).body());
+        assertTrue(body.path("private").asBoolean());
+        assertTrue(body.path("auto_init").asBoolean());
+        assertEquals("ispit-januar-2026-27", body.path("name").asString());
+        assertEquals("Bearer test-secret", calls.get(2).authorization());
+    }
+
+    @Test
+    void organizationRepositoryUsesOrganizationEndpoint() {
+        replies.add(new Reply("GET", "/users/owner", 200, "{\"type\":\"Organization\"}"));
+        replies.add(new Reply("POST", "/orgs/owner/repos", 201,
+                "{\"private\":true,\"full_name\":\"owner/kolokvijum-1-2026-27\",\"default_branch\":\"main\"}"));
+        assertEquals("https://github.com/owner/kolokvijum-1-2026-27",
+                service.createPrivateRepository("kolokvijum-1-2026-27"));
+    }
+
+    @Test
     void unchangedExamSnapshotKeepsExistingCommitWithoutGitHubWrites() {
         repo(true);
         folderAt(HEAD, ROOT, FOLDER);

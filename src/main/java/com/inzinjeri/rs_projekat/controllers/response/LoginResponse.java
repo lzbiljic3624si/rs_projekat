@@ -12,4 +12,5 @@ public class LoginResponse {
     private String token;
     private Instant istice;
     private Uloga uloga;
+    private boolean profesor;
 }

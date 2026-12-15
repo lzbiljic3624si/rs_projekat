@@ -47,7 +47,7 @@ class ZadatakServiceTest {
         zadatak.setGrupa(grupa);
         when(grupe.findById(3L)).thenReturn(Optional.of(grupa));
         when(studenti.pronadjiPoEmailu(student.getName())).thenReturn(Optional.of(studentModel));
-        when(prijave.existsByStudent_IdAndGrupa_Id(2L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(2L, 4L, 1L)).thenReturn(true);
         when(zadaci.pronadjiPoGrupi(3L)).thenReturn(Optional.of(zadatak));
 
         var odgovor = service.zaGrupu(3L, student);
@@ -65,7 +65,7 @@ class ZadatakServiceTest {
         Student studentModel = new Student();
         studentModel.setId(2L);
         when(studenti.pronadjiPoEmailu(student.getName())).thenReturn(Optional.of(studentModel));
-        when(prijave.existsByStudent_IdAndGrupa_Id(2L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(2L, 4L, 1L)).thenReturn(true);
 
         assertThrows(ConflictException.class, () -> service.zaGrupu(3L, student));
         verify(zadaci, never()).pronadjiPoGrupi(any());
@@ -182,6 +182,7 @@ class ZadatakServiceTest {
         predmet.setId(4L);
         Termin termin = new Termin();
         termin.setPredmet(predmet);
+        Rok rok = new Rok(); rok.setId(1L); termin.setRok(rok);
         termin.setDatum(LocalDate.of(2030, 6, 15));
         termin.setVremePocetak(LocalTime.of(10, 0));
         termin.setVremeKraj(LocalTime.of(12, 0));

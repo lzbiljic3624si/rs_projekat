@@ -9,6 +9,7 @@ import com.inzinjeri.rs_projekat.model.Grupa;
 import com.inzinjeri.rs_projekat.model.PredajePredmet;
 import com.inzinjeri.rs_projekat.model.Predmet;
 import com.inzinjeri.rs_projekat.model.Rad;
+import com.inzinjeri.rs_projekat.model.Rok;
 import com.inzinjeri.rs_projekat.model.StatusRada;
 import com.inzinjeri.rs_projekat.model.Student;
 import com.inzinjeri.rs_projekat.model.Termin;
@@ -166,7 +167,7 @@ class RadServiceTest {
         zadatak.setGithubCommit("a".repeat(40));
         when(studenti.pronadjiPoEmailu(auth.getName())).thenReturn(Optional.of(student));
         when(zadaci.findByIdZaIzmenu(5L)).thenReturn(Optional.of(zadatak));
-        when(prijave.existsByStudent_IdAndGrupa_Id(2L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(2L, 4L, 1L)).thenReturn(true);
         when(radovi.save(any(Rad.class))).thenAnswer(call -> {
             Rad rad = call.getArgument(0);
             rad.setId(9L);
@@ -202,12 +203,11 @@ class RadServiceTest {
         when(zadaci.findByIdZaIzmenu(5L)).thenReturn(Optional.of(zadatak));
         assertThrows(ConflictException.class, () -> service.preuzmi(5L, auth));
 
-        Grupa grupa = new Grupa();
-        grupa.setId(3L);
+        Grupa grupa = zadatak().getGrupa();
         zadatak.setGrupa(grupa);
         assertThrows(ForbiddenException.class, () -> service.preuzmi(5L, auth));
 
-        when(prijave.existsByStudent_IdAndGrupa_Id(2L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(2L, 4L, 1L)).thenReturn(true);
         when(radovi.existsByStudent_IdAndZadatak_Id(2L, 5L)).thenReturn(true);
         assertThrows(ConflictException.class, () -> service.preuzmi(5L, auth));
         verify(radovi, never()).save(any(Rad.class));
@@ -335,6 +335,8 @@ class RadServiceTest {
         predmet.setId(4L);
         predmet.setNaziv("Razvoj softvera");
         termin.setPredmet(predmet);
+        Rok rok = new Rok();
+        rok.setId(1L); termin.setRok(rok);
         grupa.setTermin(termin);
         Zadatak zadatak = new Zadatak();
         zadatak.setId(5L);

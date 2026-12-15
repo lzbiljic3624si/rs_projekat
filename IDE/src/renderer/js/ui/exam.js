@@ -26,7 +26,8 @@
   }
 
   const studentName = (student) => [student.ime, student.prezime, student.brIndeksa].filter(Boolean).join(' ');
-  const termName = (term) => [term.datum, term.vremePocetka?.slice(0, 5), term.ucionica?.naziv].filter(Boolean).join(' · ');
+  const termName = (term) => [term.vrsta === 'KOLOKVIJUM' ? 'Kolokvijum' : 'Ispit', term.datum,
+    term.vremePocetka?.slice(0, 5), term.ucionica?.naziv].filter(Boolean).join(' · ');
   const groupName = (group) => [group.naziv, termName(group.termin)].filter(Boolean).join(' · ');
   const submitted = (work) => work.status === 'PREDAT' || work.status === 'OCENJEN';
 
@@ -95,6 +96,12 @@
 
     get(route) { return this.api.examRequest('GET', route); }
     post(route, data) { return this.api.examRequest('POST', route, data); }
+    delete(route) { return this.api.examRequest('DELETE', route); }
+
+    isColloquium() {
+      return (this.work?.rad?.zadatak?.grupa?.termin?.vrsta ||
+        this.terms?.find((term) => term.id === this.choice.terminId)?.vrsta) === 'KOLOKVIJUM';
+    }
 
     message(text, error = false) {
       this.feedback.textContent = text;
@@ -179,9 +186,11 @@
       } else {
         const [registrations, works] = data;
         this.works = works;
-        if (!this.choice.predmetId && registrations.length) {
-          const { termin } = registrations[0].grupa;
-          this.choice = { predmetId: termin.predmet.id, rokId: termin.rok.id, terminId: termin.id };
+        const prijava = registrations.find((item) => item.grupa?.termin || item.predmet && item.rok);
+        if (!this.choice.predmetId && prijava) {
+          const { termin } = prijava.grupa || {};
+          this.choice = { predmetId: termin?.predmet?.id || prijava.predmet?.id,
+            rokId: termin?.rok?.id || prijava.rok?.id, terminId: termin?.id };
         }
       }
       await this.loadSchedule();
@@ -239,7 +248,7 @@
       }
       who.textContent = this.account.email;
       const teacher = this.account.uloga === 'PROFESOR';
-      $('exam-title').textContent = teacher ? 'Pregled ispita' : 'Ispit';
+      $('exam-title').textContent = teacher ? 'Pregled ispita' : this.isColloquium() ? 'Kolokvijum' : 'Ispit';
       this.body.replaceChildren(
         el('div', { class: 'exam-actions' }, [
           this.button('Osveži podatke', async () => { await this.loadHome(); this.render(); }),
@@ -306,7 +315,8 @@
         ? el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za polaganje.' })
         : submissions.some((work) => work.zadatak.grupa.id === group)
           ? el('p', { class: 'exam-detail', text: 'Rad za ovu grupu je predat.' })
-          : this.button(pending ? 'Nastavi ispit' : 'Započni ispit', () => this.openTask(), true);
+          : this.button((pending ? 'Nastavi ' : 'Započni ') + (this.isColloquium() ? 'kolokvijum' : 'ispit'),
+            () => this.openTask(), true);
       return [
         buttons,
         this.section('Moje predaje', submissions.length
@@ -364,7 +374,7 @@
       await this.openFolder(work.directory, work.rad.zadatak.naziv);
       this.render();
       this.tick();
-      this.message('Ispit je započet.');
+      this.message(this.isColloquium() ? 'Kolokvijum je započet.' : 'Ispit je započet.');
     }
 
     isReadOnly(file) {
@@ -488,20 +498,29 @@
       const format = (value) => String(value).padStart(2, '0');
       const clock = [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60].map(format).join(':');
       this.timer.textContent = this.finalRequested ? 'Slanje konačnog rada…'
-        : n === 0 ? 'Ispit završen · 00:00:00' : 'Do kraja ispita ' + clock;
+        : n === 0 ? (this.isColloquium() ? 'Kolokvijum završen' : 'Ispit završen') + ' · 00:00:00'
+          : 'Do kraja ' + (this.isColloquium() ? 'kolokvijuma ' : 'ispita ') + clock;
       this.timer.classList.toggle('exam-urgent', examMs <= 300_000);
     }
 
     teacherTools() {
       const { grupaId, predmetId, rokId } = this.choice;
-      const roster = this.section('Zadatak i spisak studenata', grupaId ? [
-        this.publishForm(grupaId),
-        this.rosterForm(grupaId),
-        this.button('Prikaži spisak', () => this.loadRoster(grupaId)),
+      const kolokvijum = this.terms?.find((term) => term.id === this.choice.terminId)?.vrsta === 'KOLOKVIJUM';
+      const roster = this.section('Spisak studenata za predmet i rok', predmetId && rokId ? [
+        this.rosterForm(predmetId, rokId),
+        this.button('Prikaži spisak', () => this.loadRoster(predmetId, rokId)),
         this.roster && el('ul', { class: 'exam-list' }, this.roster.length
-          ? this.roster.map(({ student }) => el('li', { text: studentName(student) + ' · ' + student.email }))
+          ? this.roster.map(({ id, student }) => el('li', {}, [
+            el('span', { text: studentName(student) + ' · ' + student.email }),
+            this.button('Ukloni', async () => {
+              await this.delete('/prijave/delete/' + id);
+              await this.loadRoster(predmetId, rokId);
+            }),
+          ]))
           : [el('li', { text: 'Spisak je prazan.' })]),
-      ] : [el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za objavu i unos spiska.' })]);
+      ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet i ispitni rok.' })]);
+      const publish = this.section('Objava zadatka', grupaId ? [this.publishForm(grupaId)]
+        : [el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za objavu.' })]);
       const worksByTask = Map.groupBy(this.results || [], (rad) => rad.zadatak.id);
       const results = this.section('Zadaci i predati radovi', predmetId && rokId ? [
         el('div', { class: 'exam-grid' }, [
@@ -527,7 +546,7 @@
         }),
         this.assignments?.length === 0 && el('p', { class: 'exam-detail', text: 'Nema zadataka za izabrane filtere.' }),
       ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet i ispitni rok.' })]);
-      return [results, roster];
+      return [results, publish, ...(kolokvijum ? [] : [roster])];
     }
 
     async loadTeacherReview() {
@@ -577,12 +596,12 @@
       } }, [field('Naziv zadatka', input), el('button', { class: 'exam-button', type: 'submit', text: 'Izaberi folder i objavi' })]);
     }
 
-    rosterForm(grupaId) {
+    rosterForm(predmetId, rokId) {
       const input = el('textarea', { rows: 3, required: true, placeholder: 'Jedna adresa po redu' });
       return el('form', { class: 'exam-stack', onsubmit: (event) => {
         event.preventDefault();
         this.run(async () => {
-          this.roster = await this.post('/prijave/grupa/' + grupaId + '/spisak', {
+          this.roster = await this.post('/prijave/predmet/' + predmetId + '/rok/' + rokId + '/spisak', {
             emailovi: [...new Set(input.value.trim().split(/[\s,;]+/).filter(Boolean))],
           });
           this.render();
@@ -591,8 +610,8 @@
       } }, [field('E-pošta studenata', input), el('button', { class: 'exam-button', type: 'submit', text: 'Dodaj na spisak' })]);
     }
 
-    async loadRoster(grupaId) {
-      this.roster = await this.get('/prijave/grupa/' + grupaId);
+    async loadRoster(predmetId, rokId) {
+      this.roster = await this.get('/prijave/predmet/' + predmetId + '/rok/' + rokId);
       this.render();
     }
 

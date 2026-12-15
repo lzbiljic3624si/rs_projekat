@@ -295,14 +295,10 @@ public class RadService {
             throw new ConflictException("Zadatku nije dodeljena grupa");
         }
 
-        boolean smeDaPreuzme = prijavljenStudentRepository
-                .existsByStudent_IdAndGrupa_Id(
-                        student.getId(),
-                        zadatak.getGrupa().getId()
-                );
+        boolean smeDaPreuzme = PravoPolaganja.ima(prijavljenStudentRepository, student.getId(), zadatak.getGrupa());
 
         if (!smeDaPreuzme) {
-            throw new ForbiddenException("Grupa zadatka nije studentova");
+            throw new ForbiddenException("Student nema pravo polaganja");
         }
 
         Rad postojeci = radRepository.findByStudentIZadatakZaIzmenu(student.getId(), zadatakId).orElse(null);

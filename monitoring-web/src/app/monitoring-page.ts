@@ -2,6 +2,8 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import {
   afterRenderEffect,
   Component,
+  computed,
+  linkedSignal,
   DestroyRef,
   ElementRef,
   inject,
@@ -12,11 +14,12 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { email, form, FormField, required } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
 import { MonitoringDashboard } from './monitoring-dashboard';
+import { SuperadminRok } from './superadmin-rok';
 import { LoginResponse, loginUrl, MonitoringSession } from './monitoring-session';
 
 @Component({
   selector: 'app-monitoring-page',
-  imports: [FormField, MonitoringDashboard],
+  imports: [FormField, MonitoringDashboard, SuperadminRok],
   templateUrl: './monitoring-page.html',
 })
 export class MonitoringPage {
@@ -31,6 +34,14 @@ export class MonitoringPage {
     required(polja.lozinka);
   });
   protected readonly slanje = signal(false);
+  protected readonly vidiMonitoring = computed(() => {
+    const prijava = this.sesija.aktivna();
+    return prijava?.uloga === 'PROFESOR' || (prijava?.uloga === 'SUPERADMIN' && !!prijava.profesor);
+  });
+  protected readonly vidiRok = computed(() => this.sesija.aktivna()?.uloga === 'SUPERADMIN');
+  protected readonly ekran = linkedSignal<'monitoring' | 'rok'>(() =>
+    this.vidiMonitoring() ? 'monitoring' : 'rok',
+  );
 
   constructor() {
     afterRenderEffect(() => this.naslovPrijave()?.nativeElement.focus());
@@ -51,10 +62,10 @@ export class MonitoringPage {
       .subscribe({
         next: (prijava) => {
           this.podaci.update((podaci) => ({ ...podaci, lozinka: '' }));
-          if (prijava.uloga === 'PROFESOR') {
+          if (prijava.uloga === 'PROFESOR' || prijava.uloga === 'SUPERADMIN') {
             this.sesija.prijavi(prijava);
           } else {
-            this.sesija.poruka.set('Pristup imaju samo profesori.');
+            this.sesija.poruka.set('Pristup imaju profesori i superadmin.');
           }
         },
         error: (error: unknown) => {

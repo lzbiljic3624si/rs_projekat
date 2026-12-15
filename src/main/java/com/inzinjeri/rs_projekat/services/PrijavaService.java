@@ -6,11 +6,16 @@ import com.inzinjeri.rs_projekat.exceptions.ResourceNotFoundException;
 import com.inzinjeri.rs_projekat.model.Grupa;
 import com.inzinjeri.rs_projekat.model.PrijavljenStudent;
 import com.inzinjeri.rs_projekat.model.Student;
+import com.inzinjeri.rs_projekat.model.Predmet;
+import com.inzinjeri.rs_projekat.model.Rok;
 import com.inzinjeri.rs_projekat.repositories.GrupaRepository;
 import com.inzinjeri.rs_projekat.repositories.PredajePredmetRepository;
 import com.inzinjeri.rs_projekat.repositories.PrijavljenStudentRepository;
 import com.inzinjeri.rs_projekat.repositories.StudentRepository;
 import com.inzinjeri.rs_projekat.repositories.RadRepository;
+import com.inzinjeri.rs_projekat.repositories.PredmetRepository;
+import com.inzinjeri.rs_projekat.repositories.RokRepository;
+import com.inzinjeri.rs_projekat.repositories.TerminRepository;
 import com.inzinjeri.rs_projekat.utils.VremeTermina;
 import com.inzinjeri.rs_projekat.controllers.request.PrijavaEditRequest;
 import lombok.RequiredArgsConstructor;
@@ -35,14 +40,22 @@ public class PrijavaService {
     private final PredajePredmetRepository predajePredmetRepository;
     private final RadRepository radRepository;
     private final Clock clock;
+    private final PredmetRepository predmetRepository;
+    private final RokRepository rokRepository;
+    private final TerminRepository terminRepository;
 
     @Transactional
     public PrijavljenStudent izmeni(Long id, PrijavaEditRequest request, Authentication auth) {
         PrijavljenStudent prijava = prijavaZaIzmenu(id, auth);
+        if (prijava.getGrupa() == null) throw new ConflictException("Prijava nema grupu za izmenu");
         Grupa nova = grupaRepository.findByIdZaIzmenu(request.getGrupaId())
                 .orElseThrow(() -> new ResourceNotFoundException("Grupa ne postoji"));
         predmetId(nova);
         proveriProfesora(auth, nova);
+        if (!predmetId(prijava.getGrupa()).equals(predmetId(nova))
+                || !rokId(prijava.getGrupa()).equals(rokId(nova))) {
+            throw new ConflictException("Prijava ostaje u istom predmetu i roku");
+        }
         VremeTermina.proveriPrePocetka(nova.getTermin(), LocalDateTime.now(clock));
         if (!prijava.getGrupa().getId().equals(nova.getId()) && prijavljanStudentRepository
                 .existsByStudent_IdAndGrupa_Id(prijava.getStudent().getId(), nova.getId())) {
@@ -62,8 +75,22 @@ public class PrijavaService {
     private PrijavljenStudent prijavaZaIzmenu(Long id, Authentication auth) {
         PrijavljenStudent prijava = prijavljanStudentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Prijava ne postoji"));
-        if (prijava.getStudent() == null || prijava.getGrupa() == null) {
-            throw new ConflictException("Prijava nema studenta ili grupu");
+        if (prijava.getStudent() == null) {
+            throw new ConflictException("Prijava nema studenta");
+        }
+        if (prijava.getGrupa() == null) {
+            if (prijava.getPredmet() == null || prijava.getRok() == null) {
+                throw new ConflictException("Prijava nema predmet ili rok");
+            }
+            Long predmetId = prijava.getPredmet().getId();
+            Long rokId = prijava.getRok().getId();
+            proveriProfesora(auth, predmetId);
+            proveriPrePocetkaIspita(predmetId, rokId);
+            if (radRepository.existsByStudent_IdAndZadatak_Grupa_Termin_Predmet_IdAndZadatak_Grupa_Termin_Rok_Id(
+                    prijava.getStudent().getId(), predmetId, rokId)) {
+                throw new ConflictException("Prijava ima preuzet rad");
+            }
+            return prijava;
         }
         boolean vlasnik = auth.getAuthorities().stream().anyMatch(a -> "ROLE_STUDENT".equals(a.getAuthority()))
                 && auth.getName().equals(prijava.getStudent().getEmail());
@@ -71,6 +98,7 @@ public class PrijavaService {
             proveriProfesora(auth, prijava.getGrupa());
         }
         VremeTermina.proveriPrePocetka(prijava.getGrupa().getTermin(), LocalDateTime.now(clock));
+        proveriPrePocetkaIspita(predmetId(prijava.getGrupa()), rokId(prijava.getGrupa()));
         if (radRepository.existsByStudent_IdAndZadatak_Grupa_Id(prijava.getStudent().getId(), prijava.getGrupa().getId())) {
             throw new ConflictException("Prijava ima preuzet rad");
         }
@@ -85,6 +113,7 @@ public class PrijavaService {
                 .filter(p -> p.getGrupa() != null && grupaId.equals(p.getGrupa().getId())).findFirst()
                 .orElseThrow(() -> new ResourceNotFoundException("Prijava ne postoji"));
         VremeTermina.proveriPrePocetka(prijava.getGrupa().getTermin(), LocalDateTime.now(clock));
+        proveriPrePocetkaIspita(predmetId(prijava.getGrupa()), rokId(prijava.getGrupa()));
         if (radRepository.existsByStudent_IdAndZadatak_Grupa_Id(student.getId(), grupaId)) {
             throw new ConflictException("Odjava nije moguca nakon preuzimanja zadatka");
         }
@@ -93,10 +122,69 @@ public class PrijavaService {
 
     @Transactional(readOnly = true)
     public Long prijaviSe(Long grupaId, Authentication auth) {
+        Grupa grupa = grupaRepository.findById(grupaId)
+                .orElseThrow(() -> new ResourceNotFoundException("Grupa ne postoji"));
+        if (grupa.getTermin() == null || grupa.getTermin().getPredmet() == null || grupa.getTermin().getRok() == null) {
+            throw new ConflictException("Grupa nema predmet ili rok");
+        }
+        if (grupa.getTermin().jeKolokvijum()) return null;
+        Long predmet = grupa.getTermin().getPredmet().getId();
+        Long rok = grupa.getTermin().getRok().getId();
         return prijavljanStudentRepository.getStudentByEmail(auth.getName()).stream()
-                .filter(prijava -> prijava.getGrupa() != null && grupaId.equals(prijava.getGrupa().getId()))
+                .filter(prijava -> prijava.getPredmet() != null && prijava.getRok() != null
+                        ? predmet.equals(prijava.getPredmet().getId()) && rok.equals(prijava.getRok().getId())
+                        : prijava.getGrupa() != null && prijava.getGrupa().getTermin() != null
+                        && prijava.getGrupa().getTermin().getPredmet() != null
+                        && prijava.getGrupa().getTermin().getRok() != null
+                        && predmet.equals(prijava.getGrupa().getTermin().getPredmet().getId())
+                        && rok.equals(prijava.getGrupa().getTermin().getRok().getId()))
                 .findFirst().map(PrijavljenStudent::getId)
-                .orElseThrow(() -> new ForbiddenException("Student nije na spisku za polaganje u izabranoj grupi"));
+                .orElseThrow(() -> new ForbiddenException("Student nije na spisku za ovaj predmet i rok"));
+    }
+
+    @Transactional(readOnly = true)
+    public List<PrijavljenStudent> spisakZaPredmetIRok(Long predmetId, Long rokId, Authentication auth) {
+        proveriProfesora(auth, predmetId);
+        predmetRepository.findById(predmetId)
+                .orElseThrow(() -> new ResourceNotFoundException("Predmet ne postoji"));
+        rokRepository.findById(rokId)
+                .orElseThrow(() -> new ResourceNotFoundException("Rok ne postoji"));
+        Map<Long, PrijavljenStudent> spisak = new LinkedHashMap<>();
+        for (PrijavljenStudent prijava : prijavljanStudentRepository
+                .findByGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(predmetId, rokId)) {
+            spisak.putIfAbsent(prijava.getStudent().getId(), prijava);
+        }
+        for (PrijavljenStudent prijava : prijavljanStudentRepository.findByPredmet_IdAndRok_Id(predmetId, rokId)) {
+            spisak.putIfAbsent(prijava.getStudent().getId(), prijava);
+        }
+        return List.copyOf(spisak.values());
+    }
+
+    @Transactional
+    public List<PrijavljenStudent> dodajNaSpisakPredmeta(Long predmetId, Long rokId,
+            List<String> emailovi, Authentication auth) {
+        List<PrijavljenStudent> postojeci = spisakZaPredmetIRok(predmetId, rokId, auth);
+        proveriPrePocetkaIspita(predmetId, rokId);
+        Predmet predmet = predmetRepository.findById(predmetId).orElseThrow();
+        Rok rok = rokRepository.findById(rokId).orElseThrow();
+        Set<Long> prijavljeni = postojeci.stream().map(prijava -> prijava.getStudent().getId())
+                .collect(Collectors.toSet());
+        Map<Long, Student> studenti = new LinkedHashMap<>();
+        for (String email : emailovi) {
+            Student student = studentRepository.findByEmailIgnoreCase(email)
+                    .orElseThrow(() -> new ResourceNotFoundException("Student nije pronađen: " + email));
+            studenti.put(student.getId(), student);
+        }
+        prijavljanStudentRepository.saveAllAndFlush(studenti.values().stream()
+                .filter(student -> !prijavljeni.contains(student.getId()))
+                .map(student -> {
+                    PrijavljenStudent prijava = new PrijavljenStudent();
+                    prijava.setStudent(student);
+                    prijava.setPredmet(predmet);
+                    prijava.setRok(rok);
+                    return prijava;
+                }).toList());
+        return spisakZaPredmetIRok(predmetId, rokId, auth);
     }
 
     @Transactional
@@ -105,6 +193,7 @@ public class PrijavaService {
                 .orElseThrow(() -> new ResourceNotFoundException("Grupa ne postoji"));
         proveriProfesora(auth, grupa);
         VremeTermina.proveriPrePocetka(grupa.getTermin(), LocalDateTime.now(clock));
+        proveriPrePocetkaIspita(predmetId(grupa), rokId(grupa));
         Set<Long> prijavljeni = prijavljanStudentRepository.findByGrupa_Id(grupaId).stream()
                 .map(prijava -> prijava.getStudent().getId()).collect(Collectors.toSet());
         Map<Long, Student> studenti = new LinkedHashMap<>();
@@ -142,14 +231,13 @@ public class PrijavaService {
     }
 
     private void proveriProfesora(Authentication auth, Grupa grupa) {
-        if (auth.getAuthorities()
-                .stream()
-                .noneMatch(uloga -> "ROLE_PROFESOR"
-                        .equals(uloga.getAuthority()))) {
-            throw new ForbiddenException("Samo profesor moze da vidi prijave grupe");
-        }
+        proveriProfesora(auth, predmetId(grupa));
+    }
 
-        Long idPredmeta = predmetId(grupa);
+    private void proveriProfesora(Authentication auth, Long idPredmeta) {
+        if (auth.getAuthorities().stream().noneMatch(uloga -> "ROLE_PROFESOR".equals(uloga.getAuthority()))) {
+            throw new ForbiddenException("Samo profesor moze da vidi spisak");
+        }
 
         boolean predaje = predajePredmetRepository
                 .getPredmetiZaPredavaca(auth.getName())
@@ -160,7 +248,7 @@ public class PrijavaService {
                 );
 
         if (!predaje) {
-            throw new ForbiddenException("Profesor ne predaje predmet grupe");
+            throw new ForbiddenException("Profesor ne predaje predmet");
         }
     }
 
@@ -171,5 +259,18 @@ public class PrijavaService {
             throw new ConflictException("Grupa ne postoji");
         }
         return grupa.getTermin().getPredmet().getId();
+    }
+
+    private static Long rokId(Grupa grupa) {
+        if (grupa == null || grupa.getTermin() == null || grupa.getTermin().getRok() == null) {
+            throw new ConflictException("Grupa nema ispitni rok");
+        }
+        return grupa.getTermin().getRok().getId();
+    }
+
+    private void proveriPrePocetkaIspita(Long predmetId, Long rokId) {
+        for (var termin : terminRepository.pronadjiPoPredmetuIRoku(predmetId, rokId)) {
+            if (!termin.jeKolokvijum()) VremeTermina.proveriPrePocetka(termin, LocalDateTime.now(clock));
+        }
     }
 }

@@ -1,6 +1,7 @@
 package com.inzinjeri.rs_projekat.repositories;
 
 import com.inzinjeri.rs_projekat.model.Korisnik;
+import com.inzinjeri.rs_projekat.model.Uloga;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.Optional;
@@ -16,4 +17,5 @@ public interface KorisnikRepository extends JpaRepository<Korisnik, Long> {
     boolean existsByEmail(String email);
 
     boolean existsByEmailIgnoreCase(String email);
+    boolean existsByUloga(Uloga uloga);
 }

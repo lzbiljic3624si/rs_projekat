@@ -71,7 +71,7 @@ class GitHubWorkflowServiceTest {
         when(zadaci.findByIdZaIzmenu(5L)).thenReturn(Optional.of(zadatak));
         when(zadaci.pronadjiPoGrupi(3L)).thenReturn(Optional.of(zadatak));
         when(studenti.pronadjiPoEmailu(studentAuth.getName())).thenReturn(Optional.of(student));
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L,3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L,4L,1L)).thenReturn(true);
         when(radovi.findById(8L)).thenReturn(Optional.of(rad));
         when(radovi.findByIdZaIzmenu(8L)).thenReturn(Optional.of(rad));
         when(radovi.save(any())).thenAnswer(call -> { Rad r=call.getArgument(0); r.setId(8L); return r; });
@@ -101,7 +101,7 @@ class GitHubWorkflowServiceTest {
     @Test
     void tudjiStudentINeprijavljenStudentSeOdbijajuPreGitHubPoziva() {
         assertThrows(ForbiddenException.class,()->radService.predaj(8L,List.of(file),List.of("A.java"),auth("tudji@raf.rs","STUDENT")));
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L,3L)).thenReturn(false);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L,4L,1L)).thenReturn(false);
         assertThrows(ForbiddenException.class,()->radService.zapocni(5L,studentAuth));
         verifyNoInteractions(github);
     }

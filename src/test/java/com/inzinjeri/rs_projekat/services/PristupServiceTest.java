@@ -39,6 +39,7 @@ class PristupServiceTest {
     void podaci() {
         predmet.setId(4L);
         termin.setPredmet(predmet);
+        Rok rok = new Rok(); rok.setId(2L); termin.setRok(rok);
         grupa.setId(3L);
         grupa.setTermin(termin);
         zadatak.setGrupa(grupa);
@@ -55,7 +56,7 @@ class PristupServiceTest {
         when(zadaci.findById(5L)).thenReturn(Optional.of(zadatak));
         when(radovi.findById(9L)).thenReturn(Optional.of(rad));
         when(studenti.pronadjiPoEmailu("student@test.rs")).thenReturn(Optional.of(profil));
-        when(prijave.existsByStudent_IdAndGrupa_Id(1L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(1L, 4L, 2L)).thenReturn(true);
     }
 
     @Test
@@ -80,7 +81,7 @@ class PristupServiceTest {
         assertFalse(pristup.studentJeVlasnikRada(drugi, 9L));
         assertFalse(pristup.studentPripadaGrupi(drugi, 3L));
         assertFalse(pristup.studentImaPristupZadatku(drugi, 5L));
-        when(prijave.existsByStudent_IdAndGrupa_Id(1L, 3L)).thenReturn(false);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(1L, 4L, 2L)).thenReturn(false);
         assertFalse(pristup.studentPripadaGrupi(student, 3L));
         assertFalse(pristup.studentImaPristupZadatku(student, 5L));
     }

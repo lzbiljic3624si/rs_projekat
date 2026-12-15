@@ -5,6 +5,7 @@ import com.inzinjeri.rs_projekat.repositories.*;
 import com.inzinjeri.rs_projekat.utils.ParseUtils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.core.env.Environment;
 import org.springframework.data.domain.Sort;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 @Component
@@ -32,9 +34,11 @@ public class Seeder implements CommandLineRunner {
     private final KomentarRepository komentarRepository;
     private final PasswordEncoder passwordEncoder;
     private final KorisnikRepository korisnikRepository;
+    private final Environment environment;
 
     @Override
     public void run(String... args) throws Exception {
+        napraviSuperadmina();
         // Postojecu bazu dopunjujemo nalozima i pocetnim komentarima.
         if (studentRepository.count() > 0) {
             napraviKorisnike(
@@ -198,6 +202,26 @@ public class Seeder implements CommandLineRunner {
         }
         napraviKomentare();
         napraviAktivanTermin();
+    }
+
+    private void napraviSuperadmina() {
+        if (korisnikRepository.existsByUloga(Uloga.SUPERADMIN)) return;
+
+        String email = environment.getProperty("app.superadmin.email", "").trim();
+        String lozinka = environment.getProperty("app.superadmin.password", "");
+        if (email.isBlank() || !email.matches("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
+                || lozinka.length() < 12 || lozinka.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalStateException("Za prvi superadmin nalog podesi SUPERADMIN_EMAIL i SUPERADMIN_PASSWORD (najmanje 12 znakova, najvise 72 UTF-8 bajta)");
+        }
+        if (korisnikRepository.existsByEmailIgnoreCase(email)) {
+            throw new IllegalStateException("SUPERADMIN_EMAIL vec koristi drugi nalog");
+        }
+
+        Korisnik korisnik = new Korisnik();
+        korisnik.setEmail(email);
+        korisnik.setPasswordHash(passwordEncoder.encode(lozinka));
+        korisnik.setUloga(Uloga.SUPERADMIN);
+        korisnikRepository.save(korisnik);
     }
 
     private void napraviAktivanTermin() {

@@ -5,7 +5,8 @@ import { tap } from 'rxjs';
 export interface LoginResponse {
   token: string;
   istice: string;
-  uloga: 'PROFESOR' | 'STUDENT';
+  uloga: 'PROFESOR' | 'STUDENT' | 'SUPERADMIN';
+  profesor?: boolean;
 }
 
 export const loginUrl = '/api/auth/login';

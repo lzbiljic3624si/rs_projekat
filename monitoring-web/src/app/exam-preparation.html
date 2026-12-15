@@ -1,5 +1,5 @@
 <section id="priprema-ispita" class="surface selection mt-3" aria-labelledby="naslov-pripreme">
-  <h2 id="naslov-pripreme" class="mb-3">Priprema ispita</h2>
+  <h2 id="naslov-pripreme" class="mb-3">Priprema {{ vrsta() === 'KOLOKVIJUM' ? 'kolokvijuma' : 'ispita' }}</h2>
 
   @if (zauzeto()) {
     <p class="text-secondary" role="status">{{ zauzeto() }} je u toku…</p>
@@ -163,7 +163,7 @@
         }
       </div>
 
-      @if (grupa()) {
+      @if (vrsta() === 'ISPIT') {
         <div class="col-lg-5">
           <h3 class="h5">Spisak studenata</h3>
           @if (spisak.hasValue()) {
@@ -175,6 +175,8 @@
                     <li>
                       {{ prijava.student.ime }} {{ prijava.student.prezime }} ·
                       {{ prijava.student.email }}
+                      <button type="button" class="btn btn-sm btn-outline-danger ms-2"
+                        (click)="ukloniStudenta(prijava.id)">Ukloni</button>
                     </li>
                   }
                 </ul>

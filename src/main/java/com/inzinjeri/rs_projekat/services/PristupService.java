@@ -65,10 +65,9 @@ public class PristupService {
 
     public boolean studentPripadaGrupi(Authentication auth, Long grupaId) {
         return imaUlogu(auth, "STUDENT") && grupaId != null
-                && studentRepository.pronadjiPoEmailu(auth.getName())
-                .map(Student::getId)
-                .map(studentId -> prijavljenStudentRepository
-                        .existsByStudent_IdAndGrupa_Id(studentId, grupaId))
+                && grupaRepository.findById(grupaId)
+                .flatMap(grupa -> studentRepository.pronadjiPoEmailu(auth.getName())
+                        .map(student -> PravoPolaganja.ima(prijavljenStudentRepository, student.getId(), grupa)))
                 .orElse(false);
     }
 

@@ -160,6 +160,25 @@ class RepositoryIntegrationTest {
     }
 
     @Test
+    void spisakPredmetaIRokaNeZavisiOdGrupe() {
+        Predmet predmet = predmet("Baze", "Java");
+        Rok januar = rok("Januar", 2026);
+        Rok februar = rok("Februar", 2026);
+        Student student = student("student@raf.rs", "2026/001");
+        PrijavljenStudent prijava = new PrijavljenStudent();
+        prijava.setStudent(student);
+        prijava.setPredmet(predmet);
+        prijava.setRok(januar);
+        em.persist(prijava);
+        em.flush();
+
+        assertTrue(prijave.existsByStudent_IdAndPredmet_IdAndRok_Id(student.getId(), predmet.getId(), januar.getId()));
+        assertFalse(prijave.existsByStudent_IdAndPredmet_IdAndRok_Id(student.getId(), predmet.getId(), februar.getId()));
+        assertEquals(prijava.getId(), prijave.findByPredmet_IdAndRok_Id(predmet.getId(), januar.getId()).getFirst().getId());
+        assertNull(prijave.findByPredmet_IdAndRok_Id(predmet.getId(), januar.getId()).getFirst().getGrupa());
+    }
+
+    @Test
     void nazivGrupeMozeDaSePonoviNaDrugomPredmetuIliUDrugomRoku() {
         Predmet java = predmet("Java", "sr");
         Predmet python = predmet("Python", "sr");

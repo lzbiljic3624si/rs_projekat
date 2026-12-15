@@ -1,8 +1,18 @@
+import { SkolskaGodinaPipe } from './skolska-godina.pipe';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { vi } from 'vitest';
 import { appConfig } from './app.config';
+
+describe('SkolskaGodinaPipe', () => {
+  it('dodaje sledeću godinu sa dve cifre', () => {
+    const pipe = new SkolskaGodinaPipe();
+    expect(pipe.transform(2026)).toBe('2026/27');
+    expect(pipe.transform(2099)).toBe('2099/00');
+    expect(pipe.transform(null)).toBe('');
+  });
+});
 
 describe('Monitoring ispita', () => {
   let http: HttpTestingController;
@@ -29,25 +39,58 @@ describe('Monitoring ispita', () => {
     )!;
     field.value = value;
     expect(field.value).toBe(value);
-    field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input'));
+    field.dispatchEvent(new Event('input'));
+    if (field.tagName === 'SELECT') field.dispatchEvent(new Event('change'));
     TestBed.tick();
   }
 
-  function login(uloga = 'PROFESOR') {
+  function login(uloga = 'PROFESOR', profesor = uloga === 'PROFESOR') {
     setField('email', 'profesor@example.com');
     setField('lozinka', 'lozinka');
     page.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     const request = http.expectOne('/api/auth/login');
     expect(request.request.method).toBe('POST');
     expect(request.request.body).toEqual({ email: 'profesor@example.com', lozinka: 'lozinka' });
-    request.flush({ uloga, token: 'token', istice: new Date(Date.now() + 60_000).toISOString() });
+    request.flush({ uloga, profesor, token: 'token', istice: new Date(Date.now() + 60_000).toISOString() });
     TestBed.tick();
   }
 
   it('zadržava studenta na prijavi', () => {
     login('STUDENT');
-    expect(page.textContent).toContain('Pristup imaju samo profesori');
+    expect(page.textContent).toContain('Pristup imaju profesori i superadmin');
     http.expectNone('/api/ucionice');
+  });
+
+  it('superadmin koji je i profesor bira između monitoringa i novog roka', () => {
+    login('SUPERADMIN', true);
+    const meni = page.querySelector('nav[aria-label="Glavni meni"]')!;
+    expect(meni.querySelector('[aria-current="page"]')?.textContent).toContain('Monitoring');
+    http.expectOne('/api/ucionice').flush([]);
+    http.expectOne('/api/predaje-predmet/moji').flush([]);
+    http.expectOne('/api/rokovi').flush([]);
+    Array.from(meni.querySelectorAll('button')).find((b) => b.textContent.includes('Novi rok'))!.click();
+    TestBed.tick();
+    expect(page.querySelector('#naziv-roka')).toBeTruthy();
+    expect(page.querySelector('#ucionica')).toBeNull();
+  });
+
+  it('superadmin kreira rok i vidi GitHub repozitorijum', () => {
+    login('SUPERADMIN');
+    expect(page.querySelector('nav[aria-label="Glavni meni"]')).toBeNull();
+    expect(page.querySelector('#naziv-roka')).toBeTruthy();
+    http.expectNone('/api/ucionice');
+    setField('vrsta-roka', 'KOLOKVIJUM');
+    setField('naziv-roka', '1');
+    setField('skolska-godina', '2026/27');
+    page.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const zahtev = http.expectOne('/api/superadmin/rokovi');
+    expect(zahtev.request.method).toBe('POST');
+    expect(zahtev.request.headers.get('Authorization')).toBe('Bearer token');
+    expect(zahtev.request.body).toEqual({ vrsta: 'KOLOKVIJUM', naziv: '1', skolskaGodina: '2026/27' });
+    zahtev.flush({ id: 7, vrsta: 'KOLOKVIJUM', naziv: '1', skolskaGodina: 2026,
+      repoPutanja: 'https://github.com/owner/kolokvijum-1-2026-27' });
+    TestBed.tick();
+    expect(page.querySelector<HTMLAnchorElement>('a[href="https://github.com/owner/kolokvijum-1-2026-27"]')).toBeTruthy();
   });
 
   it('vezuje repozitorijum i objavljuje folder za grupu iz izabranog termina', async () => {
@@ -84,6 +127,7 @@ describe('Monitoring ispita', () => {
     TestBed.tick();
     http.expectOne('/api/rokovi/4').flush(rok);
     http.expectOne('/api/grupe?terminId=5').flush([]);
+    http.expectOne('/api/prijave/predmet/3/rok/4').flush([]);
     await harness.fixture.whenStable();
 
     const submit = (selector: string) => {
@@ -99,7 +143,6 @@ describe('Monitoring ispita', () => {
     http.expectOne('/api/grupe?terminId=5').flush([grupa]);
     const zadatakGrupe = await vi.waitFor(() => http.expectOne('/api/zadaci/grupa/6'));
     zadatakGrupe.flush(null, { status: 404, statusText: 'Not Found' });
-    http.expectOne('/api/prijave/grupa/6').flush([]);
     await harness.fixture.whenStable();
     expect(page.querySelector<HTMLSelectElement>('#grupa-ispita')!.value).toBe('6');
 
@@ -157,12 +200,20 @@ describe('Monitoring ispita', () => {
 
     setField('mejlovi-studenata', 'Ana@example.com, ana@example.com\npetar@example.com');
     submit('#upis-studenata');
-    const upis = http.expectOne('/api/prijave/grupa/6/spisak');
+    const upis = http.expectOne('/api/prijave/predmet/3/rok/4/spisak');
     expect(upis.request.body).toEqual({ emailovi: ['ana@example.com', 'petar@example.com'] });
-    upis.flush([{ student: { id: 7, ime: 'Ana', prezime: 'Antić', email: 'ana@example.com' } }]);
+    upis.flush([{ id: 11, student: { id: 7, ime: 'Ana', prezime: 'Antić', email: 'ana@example.com' } }]);
     TestBed.tick();
     http.expectOne('/api/monitoring/termin/5').flush(napredak);
-    expect(page.textContent).toContain('Spisak grupe „Grupa A” je sačuvan.');
+    expect(page.textContent).toContain('Spisak za predmet i rok je sačuvan.');
+    const ukloni = Array.from(page.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Ukloni');
+    ukloni?.click();
+    TestBed.tick();
+    http.expectOne('/api/prijave/delete/11').flush(null);
+    TestBed.tick();
+    http.expectOne('/api/prijave/predmet/3/rok/4').flush([]);
+    TestBed.tick();
+    expect(page.textContent).toContain('Student je uklonjen sa spiska.');
   });
 
   it('osvežava statuse u izabranom terminu i uklanja stare podatke pri promeni učionice', async () => {
@@ -195,6 +246,7 @@ describe('Monitoring ispita', () => {
       })),
     );
     await harness.fixture.whenStable();
+    expect(page.querySelector('#rok option[value="4"]')?.textContent).toContain('Januar · 2026/27');
     const termini = page.querySelector<HTMLSelectElement>('#termin')!;
     expect(Array.from(termini.options, (option) => option.value)).toEqual(['', '5']);
     setField('termin', '5');

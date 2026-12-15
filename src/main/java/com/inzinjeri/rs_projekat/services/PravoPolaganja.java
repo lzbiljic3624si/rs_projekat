@@ -1,0 +1,20 @@
+package com.inzinjeri.rs_projekat.services;
+
+import com.inzinjeri.rs_projekat.model.Grupa;
+import com.inzinjeri.rs_projekat.model.Termin;
+import com.inzinjeri.rs_projekat.repositories.PrijavljenStudentRepository;
+
+final class PravoPolaganja {
+    private PravoPolaganja() {}
+
+    static boolean ima(PrijavljenStudentRepository prijave, Long studentId, Grupa grupa) {
+        Termin termin = grupa == null ? null : grupa.getTermin();
+        if (termin == null || termin.getPredmet() == null || termin.getRok() == null) return false;
+        if (termin.jeKolokvijum()) return true;
+        Long predmetId = termin.getPredmet().getId();
+        Long rokId = termin.getRok().getId();
+        return prijave.existsByStudent_IdAndPredmet_IdAndRok_Id(studentId, predmetId, rokId)
+                || prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(
+                        studentId, predmetId, rokId);
+    }
+}

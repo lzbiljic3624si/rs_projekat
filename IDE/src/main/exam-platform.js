@@ -15,9 +15,9 @@ const TOTAL_LIMIT = 10 * 1024 * 1024;
 const FILE_COUNT = 200;
 const IGNORED = new Set(['.git', '.idea', '.vscode', '.gradle', 'node_modules', 'target', 'out', 'build', 'dist']);
 const OPERATIONS = {
-  GET: /^\/(?:studenti(?:\/me)?|prijave\/(?:moje|grupa\/\d+)|predmet\/all|predaje-predmet\/moji|rokovi|termini|grupe|ucionice|zadaci\/(?:grupa|predmet)\/\d+|rad\/(?:moj|\d+|predmet\/\d+)|komentar\/rad\/\d+)$/,
-  POST: /^\/(?:prijave\/grupa\/\d+(?:\/spisak)?|rad\/\d+\/zapocni|komentar\/rad\/\d+)$/,
-  DELETE: /^\/komentar\/[1-9]\d*$/,
+  GET: /^\/(?:studenti(?:\/me)?|prijave\/(?:moje|grupa\/\d+|predmet\/\d+\/rok\/\d+)|predmet\/all|predaje-predmet\/moji|rokovi|termini|grupe|ucionice|zadaci\/(?:grupa|predmet)\/\d+|rad\/(?:moj|\d+|predmet\/\d+)|komentar\/rad\/\d+)$/,
+  POST: /^\/(?:prijave\/(?:grupa\/\d+(?:\/spisak)?|predmet\/\d+\/rok\/\d+\/spisak)|rad\/\d+\/zapocni|komentar\/rad\/\d+)$/,
+  DELETE: /^\/(?:komentar\/[1-9]\d*|prijave\/delete\/[1-9]\d*)$/,
 };
 
 function projectPath(value) {

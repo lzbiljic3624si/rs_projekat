@@ -22,4 +22,13 @@ public interface PrijavljenStudentRepository extends JpaRepository<PrijavljenStu
     List<PrijavljenStudent> findByGrupa_Id(Long grupaId);
 
     List<PrijavljenStudent> findByGrupa_Termin_Id(Long terminId);
+
+    List<PrijavljenStudent> findByPredmet_IdAndRok_Id(Long predmetId, Long rokId);
+
+    List<PrijavljenStudent> findByGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(Long predmetId, Long rokId);
+
+    boolean existsByStudent_IdAndPredmet_IdAndRok_Id(Long studentId, Long predmetId, Long rokId);
+
+    boolean existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(Long studentId, Long predmetId, Long rokId);
+
 }

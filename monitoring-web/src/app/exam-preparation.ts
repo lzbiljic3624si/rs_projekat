@@ -32,6 +32,7 @@ interface Objava {
 }
 
 interface Prijava {
+  id: number;
   student: { id: number; ime: string; prezime: string; email: string };
 }
 
@@ -56,6 +57,8 @@ const MiB = 1024 * 1024;
 export class ExamPreparation {
   readonly terminId = input.required<string>();
   readonly rokId = input.required<string>();
+  readonly predmetId = input.required<string>();
+  readonly vrsta = input.required<'ISPIT' | 'KOLOKVIJUM'>();
   readonly slanjePromenjeno = output<boolean>();
   readonly spisakPromenjen = output<void>();
 
@@ -87,8 +90,8 @@ export class ExamPreparation {
     return grupa ? `/api/zadaci/grupa/${grupa.id}` : undefined;
   });
   protected readonly spisak = httpResource<Prijava[]>(() => {
-    const grupa = this.grupa();
-    return grupa ? `/api/prijave/grupa/${grupa.id}` : undefined;
+    return this.vrsta() === 'ISPIT'
+      ? `/api/prijave/predmet/${this.predmetId()}/rok/${this.rokId()}` : undefined;
   });
   protected readonly greskaZadatka = computed(() => {
     const error = this.zadatak.error();
@@ -241,7 +244,6 @@ export class ExamPreparation {
 
   protected dodajStudente(event: SubmitEvent) {
     event.preventDefault();
-    const grupa = this.grupa();
     const emailovi = [
       ...new Set(
         this.podaci()
@@ -250,7 +252,7 @@ export class ExamPreparation {
           .filter(Boolean),
       ),
     ];
-    if (!grupa || !emailovi.length) return;
+    if (this.vrsta() !== 'ISPIT' || !emailovi.length) return;
     if (
       emailovi.length > 200 ||
       emailovi.some((email) => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
@@ -260,12 +262,24 @@ export class ExamPreparation {
     }
     this.posalji(
       'Dodavanje studenata',
-      this.http.post<Prijava[]>(`/api/prijave/grupa/${grupa.id}/spisak`, { emailovi }),
+      this.http.post<Prijava[]>(`/api/prijave/predmet/${this.predmetId()}/rok/${this.rokId()}/spisak`, { emailovi }),
       (spisak) => {
         this.spisak.set(spisak);
         this.podaci.update((podaci) => ({ ...podaci, studenti: '' }));
         this.spisakPromenjen.emit();
-        return `Spisak grupe „${grupa.naziv}” je sačuvan.`;
+        return 'Spisak za predmet i rok je sačuvan.';
+      },
+    );
+  }
+
+  protected ukloniStudenta(id: number) {
+    this.posalji(
+      'Uklanjanje studenta',
+      this.http.delete<void>(`/api/prijave/delete/${id}`),
+      () => {
+        this.spisak.reload();
+        this.spisakPromenjen.emit();
+        return 'Student je uklonjen sa spiska.';
       },
     );
   }

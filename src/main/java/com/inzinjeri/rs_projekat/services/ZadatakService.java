@@ -99,8 +99,7 @@ public class ZadatakService {
         Long predmetId = predmetId(grupa);
 
         boolean studentGrupe = studentRepository.pronadjiPoEmailu(auth.getName())
-                .map(student -> prijavljenStudentRepository
-                        .existsByStudent_IdAndGrupa_Id(student.getId(), grupaId))
+                .map(student -> PravoPolaganja.ima(prijavljenStudentRepository, student.getId(), grupa))
                 .orElse(false);
 
         boolean profesorPredmeta = profesorPredajePredmet(auth, predmetId);
@@ -236,8 +235,8 @@ public class ZadatakService {
             }
             var student = studentRepository.pronadjiPoEmailu(auth.getName())
                     .orElseThrow(() -> new ForbiddenException("Nemas pristup zadatku"));
-            if (!prijavljenStudentRepository.existsByStudent_IdAndGrupa_Id(student.getId(), grupa.getId())) {
-                throw new ForbiddenException("Grupa zadatka nije studentova");
+            if (!PravoPolaganja.ima(prijavljenStudentRepository, student.getId(), grupa)) {
+                throw new ForbiddenException("Student nema pravo polaganja");
             }
             Rad rad = radRepository.findByStudent_IdAndZadatak_Id(student.getId(), id)
                     .orElseThrow(() -> new ConflictException("Prvo zapocni rad na zadatku"));

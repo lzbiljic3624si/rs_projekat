@@ -197,7 +197,7 @@ class DopuneApiHttpTest {
         student.setEmail("mnikolic1223rn@raf.rs");
         termin.getPredmet().setNaziv("Razvoj softvera");
         when(studenti.pronadjiPoEmailu("mnikolic1223rn@raf.rs")).thenReturn(Optional.of(student));
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(true);
         mvc.perform(post("/api/rad/5/preuzmi").with(jwt().jwt(j -> j.subject("mnikolic1223rn@raf.rs"))
                 .authorities(new SimpleGrantedAuthority("ROLE_STUDENT")))).andExpect(status().isCreated());
         var sacuvan = org.mockito.ArgumentCaptor.forClass(Rad.class);
@@ -216,7 +216,7 @@ class DopuneApiHttpTest {
         objavljeniZadatak();
         LocalDate dan = LocalDate.parse(datum); termin.setDatum(dan);
         when(clock.instant()).thenReturn(dan.atTime(10, 30).atZone(ZoneId.of("Europe/Belgrade")).toInstant());
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(true);
         mvc.perform(post("/api/rad/5/preuzmi").with(student())).andExpect(status().isCreated());
         var sacuvan = org.mockito.ArgumentCaptor.forClass(Rad.class); verify(radovi).save(sacuvan.capture());
         assertEquals("Jun-2031/RS/G1/student", sacuvan.getValue().getGithubFolder());
@@ -226,7 +226,7 @@ class DopuneApiHttpTest {
     void preimenovanjePredmetaNeMenjaObjavljeniFolder() throws Exception {
         objavljeniZadatak();
         vreme("10:30:00"); termin.getPredmet().setNaziv("  Računarske mreže / 2  ");
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(true);
         mvc.perform(post("/api/rad/5/preuzmi").with(student())).andExpect(status().isCreated());
         var sacuvan = org.mockito.ArgumentCaptor.forClass(Rad.class); verify(radovi).save(sacuvan.capture());
         assertEquals("Jun-2031/RS/G1/student", sacuvan.getValue().getGithubFolder());
@@ -236,7 +236,7 @@ class DopuneApiHttpTest {
     @Test
     void neispravanGitHubFolderNeUpisujeRad() throws Exception {
         vreme("10:30:00"); objavljeniZadatak(); zadatak.setGithubFolder("Jun-2031/RS/G1/resenje");
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(true);
         mvc.perform(post("/api/rad/5/preuzmi").with(student())).andExpect(status().isConflict());
         verify(radovi, never()).save(any());
     }
@@ -372,7 +372,7 @@ class DopuneApiHttpTest {
     @Test
     void preuzimanjeIIzmenaZadatkaPonovoCitajuZakljucanZapis() throws Exception {
         when(zadaci.findByIdZaIzmenu(5L)).thenReturn(Optional.empty());
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(true);
         vreme("10:30:00");
         mvc.perform(post("/api/rad/5/preuzmi").with(student())).andExpect(status().isNotFound());
         mvc.perform(put("/api/zadaci/5").with(profesor()).contentType("application/json")
@@ -396,12 +396,12 @@ class DopuneApiHttpTest {
     @Test
     void nepotpunTerminOdbijaPrijavuIRadBezUpisa() throws Exception {
         termin.setVremeKraj(null);
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(true);
         mvc.perform(post("/api/rad/5/preuzmi").with(student())).andExpect(status().isConflict());
         mvc.perform(post("/api/rad/8/predaj").with(student()).contentType("application/json")
                 .content("{\"repoPutanjaResenja\":\"https://github.com/test/resenje\"}"))
                 .andExpect(status().isConflict());
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(false);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(false);
         mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isForbidden());
         verify(radovi, never()).save(any()); verify(prijave, never()).save(any());
     }
@@ -419,7 +419,7 @@ class DopuneApiHttpTest {
     @Test
     void studentMoraBitiNaSpiskuZaIzabranuGrupu() throws Exception {
         mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.detail").value("Student nije na spisku za polaganje u izabranoj grupi"));
+                .andExpect(jsonPath("$.detail").value("Student nije na spisku za ovaj predmet i rok"));
         PrijavljenStudent prijava = new PrijavljenStudent();
         prijava.setId(10L);
         prijava.setGrupa(grupa);
@@ -429,6 +429,35 @@ class DopuneApiHttpTest {
         mvc.perform(post("/api/prijave/grupa/3/spisak").with(student()).contentType("application/json")
                 .content("{\"emailovi\":[\"student@raf.rs\"]}")).andExpect(status().isForbidden());
         verify(prijave, never()).saveAllAndFlush(any());
+    }
+
+    @Test
+    void kolokvijumNeTraziPrijavuStudenta() throws Exception {
+        termin.setVrsta(VrstaProvere.KOLOKVIJUM);
+        vreme("10:10:00");
+        when(zadaci.pronadjiPoGrupi(3L)).thenReturn(Optional.of(zadatak));
+        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isOk());
+        mvc.perform(get("/api/zadaci/grupa/3").with(student())).andExpect(status().isOk());
+        verify(prijave, never()).save(any());
+    }
+
+    @Test
+    void profesorUnosiSpisakPredmetaIRokaBezIzboraGrupe() throws Exception {
+        when(studenti.findByEmailIgnoreCase("student@raf.rs")).thenReturn(Optional.of(student));
+        String putanja = "/api/prijave/predmet/4/rok/1";
+        mvc.perform(post(putanja + "/spisak").with(profesor()).contentType("application/json")
+                .content("{\"emailovi\":[\"student@raf.rs\"]}"))
+                .andExpect(status().isOk());
+        var upis = org.mockito.ArgumentCaptor.forClass(List.class);
+        verify(prijave).saveAllAndFlush(upis.capture());
+        PrijavljenStudent prijava = (PrijavljenStudent) upis.getValue().getFirst();
+        assertNull(prijava.getGrupa());
+        assertEquals(4L, prijava.getPredmet().getId());
+        assertEquals(1L, prijava.getRok().getId());
+        mvc.perform(get(putanja).with(profesor())).andExpect(status().isOk());
+        mvc.perform(post(putanja + "/spisak").with(student()).contentType("application/json")
+                .content("{\"emailovi\":[\"student@raf.rs\"]}"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -468,7 +497,7 @@ class DopuneApiHttpTest {
     void preuzimanjeSamoUPrvihTridesetMinutaTermina(String vreme, int status) throws Exception {
         objavljeniZadatak();
         vreme(vreme);
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(true);
         mvc.perform(post("/api/rad/5/preuzmi").with(student())).andExpect(status().is(status));
     }
 
@@ -476,7 +505,7 @@ class DopuneApiHttpTest {
     @CsvSource({"09:59:59,409", "10:00:00,200", "10:30:00,200", "10:30:01,409"})
     void studentVidiZadatakSamoDokMozeDaGaPreuzme(String vreme, int status) throws Exception {
         vreme(vreme);
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L, 3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L, 4L, 1L)).thenReturn(true);
         when(zadaci.pronadjiPoGrupi(3L)).thenReturn(Optional.of(zadatak));
         mvc.perform(get("/api/zadaci/grupa/3").with(student())).andExpect(status().is(status));
     }
@@ -527,7 +556,7 @@ class DopuneApiHttpTest {
     @Test
     void zapocniOporavljaIstiRadICitaSamoPocetniFolder() throws Exception {
         vreme("11:00:00"); githubPodaci();
-        when(prijave.existsByStudent_IdAndGrupa_Id(7L,3L)).thenReturn(true);
+        when(prijave.existsByStudent_IdAndGrupa_Termin_Predmet_IdAndGrupa_Termin_Rok_Id(7L,4L,1L)).thenReturn(true);
         when(radovi.findByStudent_IdAndZadatak_Id(7L,5L)).thenReturn(Optional.of(rad));
         when(radovi.findByStudentIZadatakZaIzmenu(7L,5L)).thenReturn(Optional.of(rad));
         when(github.tree("prof/rok","a".repeat(40),"RS/G1/zadatak"))

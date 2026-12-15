@@ -81,6 +81,15 @@ class EntityMappersTest {
         assertFalse(JsonMapper.builder().build().writeValueAsString(prijavaResponse).contains("\"status\""));
         assertEquals(3L, prijavaResponse.getStudent().getId());
         assertEquals(5L, prijavaResponse.getGrupa().getId());
+        Rok rok = new Rok(); rok.setId(6L);
+        PrijavljenStudent ispitnaPrijava = new PrijavljenStudent();
+        ispitnaPrijava.setStudent(student);
+        ispitnaPrijava.setPredmet(predmet);
+        ispitnaPrijava.setRok(rok);
+        var ispitnaPrijavaResponse = EntityMappers.toResponse(ispitnaPrijava);
+        assertNull(ispitnaPrijavaResponse.getGrupa());
+        assertEquals(4L, ispitnaPrijavaResponse.getPredmet().getId());
+        assertEquals(6L, ispitnaPrijavaResponse.getRok().getId());
     }
 
     @Test

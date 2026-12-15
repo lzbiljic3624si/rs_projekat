@@ -2,6 +2,7 @@ package com.inzinjeri.rs_projekat.config;
 
 import com.inzinjeri.rs_projekat.controllers.PredmetController;
 import com.inzinjeri.rs_projekat.model.Predmet;
+import com.inzinjeri.rs_projekat.model.Profesor;
 import com.inzinjeri.rs_projekat.model.Korisnik;
 import com.inzinjeri.rs_projekat.model.Uloga;
 import com.inzinjeri.rs_projekat.repositories.KorisnikRepository;
@@ -61,6 +62,27 @@ class SecurityHttpTest {
                         .content("{\"naziv\":\"RS\",\"jezik\":\"Java\"}"))
                 .andExpect(status().isCreated()).andExpect(content().string("1"));
         verify(predmeti).save(any());
+    }
+
+    @Test
+    void superadminVezanZaProfesoraImaPravaProfesora() throws Exception {
+        Predmet predmet = new Predmet(); predmet.setId(1L);
+        when(predmeti.save(any())).thenReturn(predmet);
+        String token = token("SUPERADMIN");
+        korisnici.findById(1L).orElseThrow().setProfesor(new Profesor());
+        mvc.perform(post("/api/predmet/add").header("Authorization", "Bearer " + token)
+                        .contentType("application/json")
+                        .content("{\"naziv\":\"RS\",\"jezik\":\"Java\"}"))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
+    void superadminBezProfesoraNemaPravaProfesora() throws Exception {
+        mvc.perform(post("/api/predmet/add").header("Authorization", "Bearer " + token("SUPERADMIN"))
+                        .contentType("application/json")
+                        .content("{\"naziv\":\"RS\",\"jezik\":\"Java\"}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(predmeti);
     }
 
     @Test

@@ -1,17 +1,55 @@
-<header class="app-bar">
-  <div class="container app-bar-inner">
-    <span class="app-name">Monitoring ispita</span>
-    <button type="button" class="btn btn-outline-secondary" (click)="sesija.odjavi()">
-      Odjavi se
-    </button>
-  </div>
-</header>
-
 <main class="container dashboard">
-  <h1 #naslov tabindex="-1">Pregled po učionici</h1>
-  <p class="text-secondary mb-4">Izaberite učionicu i termin koji nadgledate.</p>
+  <div class="page-head">
+    <div>
+      <h1 #naslov tabindex="-1">Pregled po učionici</h1>
+      @if (terminId() && !izborOtvoren()) {
+        @let izbor = izabrano();
+        <p class="context-line">
+          <span>{{ izbor.ucionica }}</span>
+          <span>{{ izbor.predmet }}</span>
+          <span>{{ izbor.rok?.naziv }} {{ izbor.rok?.skolskaGodina | skolskaGodina }}</span>
+          @if (izbor.termin; as t) {
+            <span
+              >{{ t.datum | date: 'dd.MM.yyyy.' }} {{ t.vremePocetka.slice(0, 5) }}–{{
+                t.vremeKraja.slice(0, 5)
+              }}</span
+            >
+          }
+        </p>
+      } @else {
+        <p class="text-secondary mb-0">Izaberite učionicu i termin koji nadgledate.</p>
+      }
+    </div>
+    @if (terminId()) {
+      <div class="page-actions">
+        <button
+          type="button"
+          class="btn btn-outline-secondary"
+          [attr.aria-expanded]="prikaziPripremu()"
+          [attr.aria-controls]="prikaziPripremu() ? 'priprema-ispita' : null"
+          [disabled]="pripremaRadi()"
+          (click)="prikaziPripremu.set(!prikaziPripremu())"
+        >
+          {{ prikaziPripremu() ? 'Zatvori pripremu ' : 'Priprema ' }}{{ vrstaTermina() === 'KOLOKVIJUM' ? 'kolokvijuma' : 'ispita' }}
+        </button>
+        @if (izborOtvoren()) {
+          <button type="button" class="btn btn-primary" (click)="izborOtvoren.set(false)">
+            Prikaži tablu
+          </button>
+        } @else {
+          <button type="button" class="btn btn-outline-secondary" (click)="promeniTermin()">
+            Promeni termin
+          </button>
+        }
+      </div>
+    }
+  </div>
 
-  <section class="surface selection" aria-label="Izbor učionice i termina">
+  <section
+    class="surface selection"
+    aria-label="Izbor učionice i termina"
+    [hidden]="!izborOtvoren()"
+  >
     <div class="selection-fields">
       <div>
         <label for="ucionica" class="form-label">Učionica</label>
@@ -60,7 +98,7 @@
           <option value="">Izaberite rok</option>
           @if (rokovi.hasValue()) {
             @for (stavka of rokovi.value(); track stavka.id) {
-              <option [value]="stavka.id">{{ stavka.naziv }} · {{ stavka.skolskaGodina }}</option>
+              <option [value]="stavka.id">{{ stavka.naziv }} · {{ stavka.skolskaGodina | skolskaGodina }}</option>
             }
           }
         </select>
@@ -78,6 +116,7 @@
           <option value="">Izaberite termin</option>
           @for (stavka of terminiUcionice(); track stavka.id) {
             <option [value]="stavka.id">
+              {{ stavka.vrsta === 'KOLOKVIJUM' ? 'Kolokvijum' : 'Ispit' }} ·
               {{ stavka.datum | date: 'dd.MM.yyyy.' }} · {{ stavka.vremePocetka.slice(0, 5) }}–{{
                 stavka.vremeKraja.slice(0, 5)
               }}
@@ -117,23 +156,13 @@
   </section>
 
   @if (terminId()) {
-    <div class="mt-3">
-      <button
-        type="button"
-        class="btn btn-outline-secondary"
-        [attr.aria-expanded]="prikaziPripremu()"
-        [attr.aria-controls]="prikaziPripremu() ? 'priprema-ispita' : null"
-        [disabled]="pripremaRadi()"
-        (click)="prikaziPripremu.set(!prikaziPripremu())"
-      >
-        {{ prikaziPripremu() ? 'Zatvori pripremu ispita' : 'Priprema ispita' }}
-      </button>
-    </div>
     @if (prikaziPripremu()) {
       @for (id of [terminId()]; track id) {
         <app-exam-preparation
           [terminId]="id"
           [rokId]="rokId()"
+          [predmetId]="predmetId()"
+          [vrsta]="vrstaTermina()"
           (slanjePromenjeno)="pripremaRadi.set($event)"
           (spisakPromenjen)="monitoring.reload()"
         />
@@ -144,9 +173,18 @@
       <div class="results-header">
         <div>
           <h2 id="naslov-napretka">Napredak studenata</h2>
-          <p class="text-secondary mb-0">Automatska provera na {{ osvezavanjeSekundi }} sekundi.</p>
+          <p class="live-note mb-0" [class.is-loading]="monitoring.isLoading()">
+            <span class="live-dot" aria-hidden="true"></span>
+            Uživo, provera na {{ osvezavanjeSekundi }} sekundi
+          </p>
         </div>
-        <button
+        <div class="page-actions">
+          @if (izmenjeni().size) {
+            <button type="button" class="btn btn-primary" (click)="oznaciVidjeno()">
+              Označi kao viđeno ({{ izmenjeni().size }})
+            </button>
+          }
+          <button
           type="button"
           class="btn btn-outline-secondary"
           [disabled]="monitoring.isLoading()"
@@ -154,31 +192,36 @@
         >
           {{ monitoring.isLoading() ? 'Osvežavanje…' : 'Osveži podatke' }}
         </button>
+        </div>
       </div>
+      <p class="visually-hidden" role="status">
+        @if (izmenjeni().size) {
+          Novih promena statusa: {{ izmenjeni().size }}
+        }
+      </p>
 
       @if (monitoring.hasValue()) {
         @let podaci = monitoring.value();
+        @if (podaci.ukupnoPrijavljenih) {
+          <div class="progress-strip" aria-hidden="true">
+            @for (grupa of grupe(); track grupa.kljuc) {
+              @if (grupa.broj) {
+                <span [attr.data-group]="grupa.kljuc" [style.flex-grow]="grupa.broj"></span>
+              }
+            }
+          </div>
+        }
         <dl class="counts">
           <div>
             <dt>Prijavljeni</dt>
             <dd>{{ podaci.ukupnoPrijavljenih }}</dd>
           </div>
-          <div>
-            <dt>Preuzeli</dt>
-            <dd>{{ podaci.preuzeli }}</dd>
-          </div>
-          <div>
-            <dt>Još rade</dt>
-            <dd>{{ podaci.josRade }}</dd>
-          </div>
-          <div>
-            <dt>Predali</dt>
-            <dd>{{ podaci.predali }}</dd>
-          </div>
-          <div>
-            <dt>Pregledani</dt>
-            <dd>{{ podaci.pregledani }}</dd>
-          </div>
+          @for (grupa of grupe(); track grupa.kljuc) {
+            <div [attr.data-group]="grupa.kljuc">
+              <dt>{{ grupa.naziv }}</dt>
+              <dd>{{ grupa.broj }}</dd>
+            </div>
+          }
         </dl>
         @if (podaci.studenti.length) {
           <table class="student-table">
@@ -188,19 +231,26 @@
             <thead>
               <tr>
                 <th scope="col">Student</th>
-                <th scope="col">Indeks</th>
                 <th scope="col">Status rada</th>
               </tr>
             </thead>
             <tbody>
-              @for (red of podaci.studenti; track red.student.id) {
-                <tr>
-                  <th scope="row">{{ red.student.ime }} {{ red.student.prezime }}</th>
-                  <td>{{ red.student.smer }} {{ red.student.brIndeksa }}</td>
+              @for (red of sortiraniStudenti(); track red.student.id) {
+                <tr
+                  [class.group-start]="red.pocetakGrupe"
+                  [class.is-changed]="izmenjeni().has(red.student.id)"
+                >
+                  <th scope="row">
+                    {{ red.student.ime }} {{ red.student.prezime }}
+                    <span class="student-index">{{ red.student.smer }} {{ red.student.brIndeksa }}</span>
+                  </th>
                   <td>
-                    <span class="work-status" [attr.data-status]="red.status">
+                    <span class="work-status" [attr.data-group]="red.kljucGrupe">
                       {{ red.status ? statusRada[red.status] : 'Nije preuzeo' }}
                     </span>
+                    @if (izmenjeni().has(red.student.id)) {
+                      <span class="change-tag">Novo</span>
+                    }
                   </td>
                 </tr>
               }

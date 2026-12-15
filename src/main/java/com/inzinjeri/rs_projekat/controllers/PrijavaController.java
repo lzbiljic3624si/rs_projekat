@@ -52,6 +52,22 @@ public class PrijavaController {
 
     public record SpisakRequest(@NotEmpty @Size(max = 200) List<@NotBlank @Email String> emailovi) {}
 
+    @GetMapping("/predmet/{predmetId}/rok/{rokId}")
+    @PreAuthorize("@pristupService.profesorPredajePredmet(authentication, #predmetId)")
+    public List<PrijavljenStudentResponse> spisakPredmeta(@PathVariable Long predmetId,
+            @PathVariable Long rokId, Authentication auth) {
+        return prijavaService.spisakZaPredmetIRok(predmetId, rokId, auth)
+                .stream().map(EntityMappers::toResponse).toList();
+    }
+
+    @PostMapping("/predmet/{predmetId}/rok/{rokId}/spisak")
+    @PreAuthorize("@pristupService.profesorPredajePredmet(authentication, #predmetId)")
+    public List<PrijavljenStudentResponse> dodajNaSpisakPredmeta(@PathVariable Long predmetId,
+            @PathVariable Long rokId, @Valid @RequestBody SpisakRequest request, Authentication auth) {
+        return prijavaService.dodajNaSpisakPredmeta(predmetId, rokId, request.emailovi(), auth)
+                .stream().map(EntityMappers::toResponse).toList();
+    }
+
     @PostMapping("/grupa/{grupaId}/spisak")
     @PreAuthorize("@pristupService.profesorPredajePredmetGrupe(authentication, #grupaId)")
     public List<PrijavljenStudentResponse> dodajNaSpisak(@PathVariable Long grupaId,

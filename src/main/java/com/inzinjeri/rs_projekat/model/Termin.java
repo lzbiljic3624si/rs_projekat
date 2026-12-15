@@ -2,6 +2,8 @@ package com.inzinjeri.rs_projekat.model;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -33,4 +35,17 @@ public class Termin {
     @ManyToOne
     @JoinColumn(name = "rok_id")
     private Rok rok;
+
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    private VrstaProvere vrsta;
+
+    public boolean jeKolokvijum() {
+        return efektivnaVrsta() == VrstaProvere.KOLOKVIJUM;
+    }
+
+    public VrstaProvere efektivnaVrsta() {
+        return rok != null && rok.getVrsta() != null ? rok.getVrsta()
+                : vrsta == null ? VrstaProvere.ISPIT : vrsta;
+    }
 }

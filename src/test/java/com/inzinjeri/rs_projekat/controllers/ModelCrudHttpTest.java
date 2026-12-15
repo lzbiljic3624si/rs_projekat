@@ -59,6 +59,7 @@ class ModelCrudHttpTest {
         veza = new PredajePredmet(); veza.setId(9L); veza.setPredmet(predmet); veza.setProfesor(profesor);
         student = new Student(); student.setId(7L); student.setEmail("student@raf.rs");
         Termin termin = new Termin(); termin.setId(6L); termin.setPredmet(predmet);
+        Rok rok = new Rok(); rok.setId(1L); termin.setRok(rok);
         termin.setDatum(LocalDate.of(2030,6,15)); termin.setVremePocetak(LocalTime.of(10,0)); termin.setVremeKraj(LocalTime.of(12,0));
         grupa = new Grupa(); grupa.setId(3L); grupa.setTermin(termin);
         zadatak = new Zadatak(); zadatak.setId(5L); zadatak.setGrupa(grupa); zadatak.setNaziv("Z1");
