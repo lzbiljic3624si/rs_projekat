@@ -10,7 +10,7 @@ public final class EntityMappers {
     }
 
     public static LoginResponse toLoginResponse(AuthService.Prijava prijava) {
-        return new LoginResponse(prijava.token(), prijava.istice(), prijava.uloga(), prijava.profesor());
+        return new LoginResponse(prijava.token(), prijava.istice(), prijava.uloga(), prijava.profesor(), prijava.email());
     }
 
     public static RokResponse toResponse(Rok rok) {

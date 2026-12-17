@@ -38,6 +38,7 @@ const { attachSmokeTest } = require('./smoke-test');
 const IS_SMOKE = process.argv.includes('--smoke');
 const IS_DEV = process.argv.includes('--dev');
 const demo = process.argv.includes('--demo-student') ? require('../../demo/student') : null;
+const windowsDemo = process.argv.includes('--windows-demo');
 
 const RENDERER_HTML = path.join(__dirname, '..', 'renderer', 'index.html');
 const PRELOAD_SCRIPT = path.join(__dirname, '..', 'preload', 'preload.js');
@@ -167,6 +168,7 @@ registerIpcHandlers({
     isSmoke: IS_SMOKE,
     isDev: IS_DEV,
     demoStudent: demo?.credentials,
+    windowsDemo,
     appVersion: app.getVersion(),
     versions: {
       electron: process.versions.electron,

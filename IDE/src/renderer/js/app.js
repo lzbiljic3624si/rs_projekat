@@ -124,6 +124,9 @@
     if (info.demoStudent) {
       app.exam.toggle(true);
       await app.exam.run(() => app.exam.signIn(info.demoStudent.email, info.demoStudent.password));
+    } else if (info.windowsDemo) {
+      app.exam.toggle(true);
+      await app.exam.run(() => app.exam.signInWindowsDemo());
     }
 
     if (info.isSmoke) {

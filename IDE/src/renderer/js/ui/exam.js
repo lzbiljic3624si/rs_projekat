@@ -162,6 +162,13 @@
       this.render();
     }
 
+    async signInWindowsDemo() {
+      this.account = await this.api.examWindowsDemoLogin();
+      this.render();
+      await this.loadHome();
+      this.render();
+    }
+
     async loadHome() {
       const teacher = this.account.uloga === 'PROFESOR';
       if (!teacher) {

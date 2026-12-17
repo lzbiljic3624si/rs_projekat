@@ -23,6 +23,9 @@ import org.springframework.security.core.Authentication;
 
 import java.time.Instant;
 import java.nio.charset.StandardCharsets;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
 
 @Service
 @RequiredArgsConstructor
@@ -37,7 +40,7 @@ public class AuthService {
     private final JwtEncoder jwtEncoder;
     private final SecurityProperties securityProperties;
 
-    public record Prijava(String token, Instant istice, Uloga uloga, boolean profesor) {
+    public record Prijava(String token, Instant istice, Uloga uloga, boolean profesor, String email) {
     }
 
     @Transactional
@@ -78,6 +81,47 @@ public class AuthService {
                 .findByEmail(email.trim())
                 .filter(k -> passwordEncoder.matches(lozinka, k.getPasswordHash()))
                 .orElseThrow(() -> new UnauthorizedException("Pogresan email ili lozinka"));
+
+        return prijavaZa(korisnik);
+    }
+
+    @Transactional(readOnly = true)
+    public Prijava lokalnaWindowsDemoPrijava() {
+        if (!System.getProperty("os.name", "").startsWith("Windows")) {
+            throw new UnauthorizedException("Windows demo prijava je dostupna samo na Windows-u");
+        }
+        final Process process;
+        try {
+            String windowsRoot = System.getenv("SystemRoot");
+            if (windowsRoot == null) throw new UnauthorizedException("Windows nalog nije dostupan");
+            process = new ProcessBuilder(Path.of(windowsRoot, "System32", "whoami.exe").toString()).start();
+            if (!process.waitFor(2, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                throw new UnauthorizedException("Windows nalog nije dostupan");
+            }
+            if (process.exitValue() != 0) throw new UnauthorizedException("Windows nalog nije dostupan");
+            String identity = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
+            String email = rafEmail(identity);
+            Korisnik korisnik = korisnikRepository.findByEmail(email)
+                    .filter(k -> k.getUloga() == Uloga.STUDENT)
+                    .orElseThrow(() -> new UnauthorizedException("Studentski nalog nije pronadjen: " + email));
+            return prijavaZa(korisnik);
+        } catch (IOException | InterruptedException error) {
+            if (error instanceof InterruptedException) Thread.currentThread().interrupt();
+            throw new UnauthorizedException("Windows nalog nije dostupan");
+        }
+    }
+
+    static String rafEmail(String identity) {
+        String prefix = "RAF\\";
+        if (!identity.regionMatches(true, 0, prefix, 0, prefix.length()) ||
+                !identity.substring(prefix.length()).matches("[A-Za-z0-9._-]+")) {
+            throw new UnauthorizedException("Prijavite se Windows nalogom RAF domena");
+        }
+        return identity.substring(prefix.length()).toLowerCase(java.util.Locale.ROOT) + "@raf.rs";
+    }
+
+    private Prijava prijavaZa(Korisnik korisnik) {
 
         Instant sada = Instant.now();
         Instant istice = sada.plus(securityProperties.jwtTrajanje());
@@ -123,6 +167,6 @@ public class AuthService {
         ).getTokenValue();
 
         boolean profesor = korisnik.getUloga() == Uloga.PROFESOR || SecurityConfig.superadminJeProfesor(korisnik);
-        return new Prijava(token, istice, korisnik.getUloga(), profesor);
+        return new Prijava(token, istice, korisnik.getUloga(), profesor, korisnik.getEmail());
     }
 }

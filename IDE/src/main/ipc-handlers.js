@@ -195,6 +195,7 @@ function registerIpcHandlers(deps) {
 
   handle('exam:identity', initialIdentity);
   handle('exam:login', (email, password) => exam.login(email, password));
+  handle('exam:windows-demo-login', () => exam.loginWindowsDemo());
   handle('exam:logout', () => exam.logout());
   handle('exam:request', (method, route, body) => exam.request(method, route, body));
   handle('exam:prepare', async (zadatakId, serverCopy) => {

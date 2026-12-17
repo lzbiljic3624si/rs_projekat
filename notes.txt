@@ -2,4 +2,11 @@ TODO: Ako profesor treba da pokrene npm start iz predatog studentskog rada, RCod
 TODO: Pokusati da se program sto vise priblizi IntelliJu koliko je to maksimalno moguce - barem da bude dovoljno slicno da moze da se radi na ispitima
 
 
+whoami raf/lzbiljic3624si
+domain raf.edu.yu
+
 TODO: optimizovati brzinu pokretanja .exe fajla i naci uzrok zasto je sporo
+TODO: VIDI STA CES SA LOZINKOM ZA IDE
+TODO: u vreme kolokvijuma da bi kolokvijum mogao da se radi ucenikov racunar mora da bude na skolskom domenu
+
+-- ako je domen raf onda nam ne treba lozinka i autmatski se loguje ako je raf samo ime racunara onda se zahteva i lozinka

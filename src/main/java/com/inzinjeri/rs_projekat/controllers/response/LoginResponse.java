@@ -13,4 +13,5 @@ public class LoginResponse {
     private Instant istice;
     private Uloga uloga;
     private boolean profesor;
+    private String email;
 }

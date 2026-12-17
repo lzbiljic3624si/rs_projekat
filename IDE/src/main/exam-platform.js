@@ -174,7 +174,7 @@ class ExamPlatform {
     return response;
   }
 
-  async login(email, lozinka) {
+  configureBase() {
     if (this.pending) throw new Error('Sačekajte završetak slanja.');
     const url = new URL(process.env.VIMKOD_API_URL || 'http://127.0.0.1:6768');
     const loopback = ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
@@ -183,9 +183,25 @@ class ExamPlatform {
       throw new Error('VIMKOD_API_URL mora biti HTTPS adresa ili lokalni HTTP server.');
     }
     this.base = url.href.replace(/\/$/, '');
+  }
+
+  async login(email, lozinka) {
+    this.configureBase();
     const response = await this.api('/auth/login', { method: 'POST', body: { email, lozinka }, token: null });
-    const { token, uloga } = await response.json();
+    const { token, uloga, email: confirmedEmail } = await response.json();
     if (!token || !['STUDENT', 'PROFESOR'].includes(uloga)) throw new Error('Nalog nema ulogu za polaganje ili ocenjivanje.');
+    this.session = { token, uloga, email: confirmedEmail || email };
+    this.active = null;
+    return { uloga, email: this.session.email };
+  }
+
+  async loginWindowsDemo() {
+    this.configureBase();
+    const response = await this.api('/auth/windows-demo', { method: 'POST', token: null });
+    const { token, uloga, email } = await response.json();
+    if (!token || uloga !== 'STUDENT' || typeof email !== 'string' || !email) {
+      throw new Error('Windows demo prijava nije vratila studentski nalog.');
+    }
     this.session = { token, uloga, email };
     this.active = null;
     return { uloga, email };

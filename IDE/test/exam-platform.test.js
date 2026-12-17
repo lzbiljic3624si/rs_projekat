@@ -18,6 +18,19 @@ const { zipSync, strToU8 } = require('fflate');
 const { ExamPlatform, projectFiles, unpack } = require('../src/main/exam-platform');
 const { Workspace } = require('../src/main/workspace');
 
+test('Windows demo login uses server-confirmed student identity without sending credentials', async () => {
+  const exam = new ExamPlatform({ workspace: new Workspace(), dataPath: () => os.tmpdir(),
+    fetcher: async (address, request) => {
+      assert.equal(new URL(address).pathname, '/api/auth/windows-demo');
+      assert.equal(request.method, 'POST');
+      assert.equal(request.body, undefined);
+      assert.equal(request.headers.Authorization, undefined);
+      return Response.json({ token: 'demo-token', uloga: 'STUDENT', email: 'student@raf.rs' });
+    } });
+  assert.deepEqual(await exam.loginWindowsDemo(), { uloga: 'STUDENT', email: 'student@raf.rs' });
+  assert.equal(exam.session.token, 'demo-token');
+});
+
 const revisionHeader = 'X-Radna-Revizija';
 const zip = (text) => zipSync({ 'src/Main.java': strToU8(text), 'resources/data.bin': Uint8Array.of(0, 255) });
 

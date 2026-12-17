@@ -20,6 +20,8 @@ Primer desktop aplikacije za vežbe iz predmeta **Razvoj softvera**: editor koda
 
 Za lokalnu probu pokrenite `npm run demo:student` iz foldera `IDE`. RCode otvara panel **Ispit** direktno na profilu Ane Jovanović (indeks `42`, godina upisa `2024`) sa izborom između dve grupe. Možete da započnete probni zadatak, menjate kod i predate ga lokalnom demo serveru. Posle odjave možete ponovo da se prijavite kao `ana.jovanovic@example.test` sa lozinkom `rcode-demo`.
 
+**Proba prijave preko Windows naloga.** Na istom Windows računaru pokrenite Spring Boot iz korena projekta sa `./mvnw.cmd spring-boot:run -Dspring-boot.run.profiles=windows-demo`, pa iz foldera `IDE` pokrenite `npm start -- --windows-demo`. Server tada sluša samo na `127.0.0.1`, sam čita `whoami` i prihvata samo nalog oblika `RAF\\korisnik`. Studentski nalog u bazi mora imati adresu `korisnik@raf.rs`; IDE potom automatski učitava postojeću studentsku formu. Na kućnom računaru bez RAF naloga ovaj tok neće proći; za kućnu probu koristite `npm run demo:student`. Ovo je lokalna demonstracija, ne Windows SSO za zajednički fakultetski server.
+
 1. Pokrenite Spring Boot iz foldera `rs_projekat`. Server podrazumevano sluša na portu **6768**. U njegovom `.env` podesite MySQL, JWT i GitHub, kao u `.env.example`. Baza mora imati tabelu za radne kopije, koju Hibernate kreira pri pokretanju sa `DDL_AUTO=update`.
 2. Iz foldera `IDE` pokrenite `npm ci`, zatim `npm start`. Za udaljeni server podesite `VIMKOD_API_URL` na njegovu HTTPS adresu pre pokretanja RCode-a. Lokalni podrazumevani URL je `http://127.0.0.1:6768`.
 3. Otvorite **Ispit** iz leve trake ili kroz komandu **RCode: Ispitni panel** u paleti F1. Prijavite se postojećim studentskim ili nastavničkim nalogom.

@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   examIdentity: () => ipcRenderer.invoke('exam:identity'),
   examLogin: (email, password) => ipcRenderer.invoke('exam:login', email, password),
+  examWindowsDemoLogin: () => ipcRenderer.invoke('exam:windows-demo-login'),
   examLogout: () => ipcRenderer.invoke('exam:logout'),
   examRequest: (method, route, body) => ipcRenderer.invoke('exam:request', method, route, body),
   examPrepare: (zadatakId, serverCopy) => ipcRenderer.invoke('exam:prepare', zadatakId, serverCopy),
