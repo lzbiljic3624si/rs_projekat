@@ -1,10 +1,7 @@
 node_modules/
 .local-tools/
-demo/
 dist/
 out/
 *.class
 .DS_Store
 Thumbs.db
-*.md
-package-lock.json

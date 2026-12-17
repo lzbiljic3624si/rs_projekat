@@ -1,4 +1,4 @@
-HELP.md
+*.md
 target/
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
@@ -6,7 +6,6 @@ target/
 
 notes.txt
 
-GITHUB.md
 docs/
 .env
 .env.*
@@ -19,8 +18,8 @@ docs/
 # Angular CLI AI tooling
 /monitoring-web/.codex/
 /monitoring-web/.mcp.json
-/monitoring-web/AGENTS.md
-/monitoring-web/CLAUDE.md
+**/.claude/settings.local.json
+/monitoring-web/.impeccable/
 
 ### STS ###
 .apt_generated
