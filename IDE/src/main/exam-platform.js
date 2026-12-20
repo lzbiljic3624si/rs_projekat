@@ -290,7 +290,12 @@ class ExamPlatform {
     return this.session?.uloga === 'STUDENT' && (this.active || performance.now() < this.reviewBlockedUntil);
   }
 
+  localReviewRoot(profile = this.dataPath()) {
+    return path.join(profile, 'pregledi', 'lokalne-kopije');
+  }
+
   assertCanRead(target) {
+    if (this.contains(this.localReviewRoot(), target)) this.verifyRole('PROFESOR');
     if (this.isStudentReviewBlocked()
         && (this.contains(path.join(this.dataPath(), 'pregledi'), target)
           || (this.contains(path.join(this.dataPath(), 'ispiti'), target)
@@ -312,6 +317,7 @@ class ExamPlatform {
   }
 
   assertCanWrite(target) {
+    if (this.contains(this.localReviewRoot(), target)) return this.assertCanRead(target);
     if ((this.contains(path.join(this.dataPath(), 'ispiti'), target) && (!this.active || this.active.finalizing
         || !this.contains(this.active.directory, target))) || this.contains(path.join(this.dataPath(), 'pregledi'), target)) {
       throw new Error('Ova kopija ispitnog rada je dostupna samo za čitanje.');
@@ -450,7 +456,13 @@ class ExamPlatform {
 
   async publish(naziv, grupaId, folder) {
     this.verifyRole('PROFESOR');
-    const files = await projectFiles(folder);
+    const directory = await fs.realpath(folder);
+    const copies = this.localReviewRoot();
+    const physicalCopies = this.localReviewRoot(await fs.realpath(this.dataPath()));
+    if ([copies, physicalCopies].some((root) => this.contains(root, directory) || this.contains(directory, root))) {
+      throw new Error('Lokalne kopije predaja ne mogu da se objave kao zadatak.');
+    }
+    const files = await projectFiles(directory);
     const form = new FormData();
     form.append('naziv', naziv);
     form.append('grupaId', String(id(grupaId)));
@@ -489,6 +501,22 @@ class ExamPlatform {
       throw new Error('Otvorite predati rad koji želite da testirate.');
     }
     return snapshot;
+  }
+
+  async copyReviewLocally(directory) {
+    const snapshot = this.snapshotForTest(directory);
+    const root = this.localReviewRoot();
+    await fs.mkdir(root, { recursive: true });
+    const copy = await fs.mkdtemp(path.join(root, path.basename(directory) + '-'));
+    try {
+      await unpack(snapshot.bytes, copy);
+      if (this.snapshotForTest(directory) !== snapshot) throw new Error('Pregled je promenjen.');
+      this.workspace.allowDirectory(copy);
+      return copy;
+    } catch (error) {
+      await fs.rm(copy, { recursive: true, force: true });
+      throw error;
+    }
   }
 
   closeReview(directory) {

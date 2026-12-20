@@ -70,6 +70,12 @@ dostupni su u meniju Debugger i ispisuju se u panelu Izlaz.
 
 Testiranje predatih radova
 
+Za uređivanje predatog rada u IDE-u profesor bira Napravi lokalnu kopiju.
+Kopije se čuvaju u folderu profila pod pregledi/lokalne-kopije. Izmene
+ostaju na računaru, a originalna predaja ostaje dostupna za pregled.
+Sačuvana kopija može ponovo da se otvori preko opcije Otvori folder.
+
+Za izolovano izvršavanje predaje pripremiti Docker.
 Na nastavničkom računaru pripremiti Docker Engine 28 ili noviji, ili Docker
 Desktop u režimu Linux kontejnera. RCode koristi lokalni Docker servis.
 Iz foldera IDE, na nalogu koji ima pristup Docker-u, jednom izvršiti:
@@ -81,7 +87,7 @@ Za predmet koji traži drugi runtime ili sistemske pakete pripremiti
 nastavničku sliku unapred pod istom oznakom. Ostaviti /workspace,
 korisnika 1000 i skriptu /opt/rcode/network.js dostupne u slici.
 
-Profesor otvara predati rad pa bira Pokreni u testnoj kopiji. U
+Profesor otvara predati rad pa bira Pokreni predaju u Dockeru. U
 terminalu je radni direktorijum /workspace. Može ručno da koristi,
 na primer, npm install, npm test i npm start. Kad aplikacija krene,
 u polje Port aplikacije uneti port iz terminala i kliknuti Otvori

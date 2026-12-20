@@ -165,15 +165,27 @@ test('professor can open filtered assignments and manage comments on read-only s
   assert.equal(await workspace.readTextFile(work), '// submitted');
   assert.throws(() => exam.assertCanWrite(work), /samo za čitanje/);
   assert.throws(() => exam.assertCanRun(work), /samo za pregled/);
+  await assert.rejects(exam.copyReviewLocally(starterDirectory), /predati rad/);
+  const localDirectory = await exam.copyReviewLocally(reviewDirectory);
+  const localFile = path.join(localDirectory, 'src', 'Main.java');
+  assert.equal(await workspace.readTextFile(localFile), '// submitted');
+  await workspace.writeTextFile(exam.assertCanWrite(localFile), '// local changes');
+  assert.equal(await workspace.readTextFile(localFile), '// local changes');
+  assert.throws(() => exam.assertCanRun(localFile), /samo za pregled/);
+  await assert.rejects(exam.publish('Lokalna kopija', 3, localDirectory), /ne mogu da se objave/);
+  await assert.rejects(exam.publish('Pregledi', 3, path.dirname(reviewDirectory)), /ne mogu da se objave/);
   await assert.rejects(exam.request('PUT', '/rad/8/fajl', { tekst: '// changed' }), /Nepodržan zahtev/);
   assert.deepEqual(await exam.request('POST', '/komentar/rad/8', comment), savedComment);
   assert.equal(await exam.request('DELETE', '/komentar/19'), null);
   assert.equal(await workspace.readTextFile(work), '// submitted');
   exam.closeReview(reviewDirectory);
   assert.throws(() => exam.snapshotForTest(reviewDirectory), /predati rad/);
+  assert.equal(await workspace.readTextFile(exam.assertCanRead(localFile)), '// local changes');
   role = 'STUDENT';
   await exam.login('student@example.com', 'password');
   assert.throws(() => exam.snapshotForTest(reviewDirectory), /odgovarajuća prijava/);
+  assert.throws(() => exam.assertCanRead(localFile), /odgovarajuća prijava/);
+  assert.throws(() => exam.assertCanWrite(localFile), /odgovarajuća prijava/);
   await assert.rejects(exam.request('DELETE', '/komentar/19'), /odgovarajuća prijava/);
 });
 

@@ -331,6 +331,7 @@ function registerIpcHandlers(deps) {
     await reviewSandbox.stop();
     return exam.review(itemId, task === true);
   });
+  handle('exam:copy-review-locally', (directory) => exam.copyReviewLocally(directory), terminalSender);
   handle('exam:close-review', async (directory) => {
     if (reviewSandbox.current?.directory === directory) await reviewSandbox.stop();
     exam.closeReview(directory);

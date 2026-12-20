@@ -743,7 +743,12 @@
           'Samo za čitanje', rad.poeni == null ? null : rad.poeni + ' poena'].filter(Boolean).join(' · ') }),
         teacher && el('p', { class: 'exam-detail', text: 'Kliknite na broj reda u editoru da dodate komentar.' }),
         el('div', { class: 'exam-actions' }, [
-          teacher && submitted(rad) && this.button('Pokreni u testnoj kopiji', () => VK.app.terminal.open(this.review.directory), true),
+          teacher && submitted(rad) && this.button('Napravi lokalnu kopiju', async () => {
+            const directory = await this.api.examCopyReviewLocally(this.review.directory);
+            await this.openFolder(directory, 'Lokalna kopija · ' + studentName(rad.student));
+            this.message('Izmene u kopiji čuvaju se lokalno.');
+          }, true),
+          teacher && submitted(rad) && this.button('Pokreni predaju u Dockeru', () => VK.app.terminal.open(this.review.directory)),
           this.button('Zatvori pregled', () => this.closeReview()),
         ]),
       ]);

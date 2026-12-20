@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   examNewSource: () => ipcRenderer.invoke('exam:new-source'),
   examPublish: (naziv, grupaId) => ipcRenderer.invoke('exam:publish', naziv, grupaId),
   examReview: (itemId, task) => ipcRenderer.invoke('exam:review', itemId, task),
+  examCopyReviewLocally: (directory) => ipcRenderer.invoke('exam:copy-review-locally', directory),
   examCloseReview: (directory) => ipcRenderer.invoke('exam:close-review', directory),
   examDownload: (predmetId, filters) => ipcRenderer.invoke('exam:download', predmetId, filters),
 

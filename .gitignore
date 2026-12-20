@@ -21,6 +21,8 @@ docs/
 **/.claude/settings.local.json
 /monitoring-web/.impeccable/
 
+ISPIT.txt
+
 ### STS ###
 .apt_generated
 .classpath
