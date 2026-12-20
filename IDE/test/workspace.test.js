@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { Workspace } = require('../src/main/workspace.js');
@@ -71,4 +72,35 @@ test('upis i ponovno čitanje (srpska slova, \\r\\n ostaju netaknuti)', async ()
   const file = path.join(root, 'Novi.java');
   await ws.writeTextFile(file, 'class Novi {\r\n  // čćžšđ\r\n}\r\n');
   assert.equal(await ws.readTextFile(file), 'class Novi {\r\n  // čćžšđ\r\n}\r\n');
+});
+
+test('istovremena čuvanja istog fajla ostavljaju poslednju verziju', async () => {
+  const root = tempDir();
+  const ws = new Workspace();
+  ws.allowDirectory(root);
+  const file = path.join(root, 'Main.java');
+  await ws.writeTextFile(file, 'početni sadržaj');
+
+  const versions = Array.from({ length: 64 }, (_, index) => 'verzija ' + index);
+  await Promise.all(versions.map((content) => ws.writeTextFile(file, content)));
+
+  assert.equal(await ws.readTextFile(file), versions.at(-1));
+  assert.deepEqual(await fsp.readdir(root), ['Main.java']);
+});
+
+test('Windows ponavlja atomsko preimenovanje posle prolazne blokade', { skip: process.platform !== 'win32' }, async (t) => {
+  const root = tempDir();
+  const ws = new Workspace();
+  ws.allowDirectory(root);
+  const file = path.join(root, 'Main.java');
+  await ws.writeTextFile(file, 'staro');
+  const mockedRename = t.mock.method(fsp, 'rename');
+  mockedRename.mock.mockImplementationOnce(async () => {
+    assert.equal(await ws.readTextFile(file), 'staro');
+    throw Object.assign(new Error('Fajl je zauzet'), { code: 'EPERM' });
+  });
+
+  await ws.writeTextFile(file, 'novo');
+  assert.equal(mockedRename.mock.callCount(), 2);
+  assert.equal(await ws.readTextFile(file), 'novo');
 });

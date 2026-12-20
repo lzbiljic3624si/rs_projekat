@@ -64,7 +64,7 @@ class RasporedServiceTest {
         when(predmeti.findById(4L)).thenReturn(Optional.of(predmet()));
         when(predaje.getPredmetiZaPredavaca(profesor.getName())).thenReturn(List.of(veza()));
         when(ucionice.findById(5L)).thenReturn(Optional.of(ucionica()));
-        when(rokovi.findById(6L)).thenReturn(Optional.of(rok()));
+        when(rokovi.findByIdZaIzmenu(6L)).thenReturn(Optional.of(rok()));
         when(termini.save(any())).thenAnswer(call -> {
             Termin termin = call.getArgument(0);
             termin.setId(7L);
@@ -87,7 +87,7 @@ class RasporedServiceTest {
         assertThrows(ForbiddenException.class, () -> service.dodajTermin(request, profesor));
         when(predaje.getPredmetiZaPredavaca(profesor.getName())).thenReturn(List.of(veza()));
         when(ucionice.findById(5L)).thenReturn(Optional.of(ucionica()));
-        when(rokovi.findById(6L)).thenReturn(Optional.of(rok()));
+        when(rokovi.findByIdZaIzmenu(6L)).thenReturn(Optional.of(rok()));
         when(termini.postojiPreklapanje(5L, request.getDatum(), request.getVremePocetak(), request.getVremeKraja())).thenReturn(true);
         assertThrows(ConflictException.class, () -> service.dodajTermin(request, profesor));
         verify(termini, never()).save(any());

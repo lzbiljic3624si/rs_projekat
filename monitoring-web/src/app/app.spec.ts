@@ -82,21 +82,43 @@ describe('Monitoring ispita', () => {
     setField('vrsta-roka', 'KOLOKVIJUM');
     setField('naziv-roka', '1');
     setField('skolska-godina', '2026/27');
+    setField('pocetak-roka', '2027-01-10');
+    setField('kraj-roka', '2027-01-25');
     page.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
     const zahtev = http.expectOne('/api/superadmin/rokovi');
     expect(zahtev.request.method).toBe('POST');
     expect(zahtev.request.headers.get('Authorization')).toBe('Bearer token');
-    expect(zahtev.request.body).toEqual({ vrsta: 'KOLOKVIJUM', naziv: '1', skolskaGodina: '2026/27' });
-    zahtev.flush({ id: 7, vrsta: 'KOLOKVIJUM', naziv: '1', skolskaGodina: 2026,
+    const datumi = { datumPocetka: '2027-01-10', datumKraja: '2027-01-25' };
+    expect(zahtev.request.body).toEqual({ vrsta: 'KOLOKVIJUM', naziv: '1', skolskaGodina: '2026/27', ...datumi });
+    zahtev.flush({ id: 7, vrsta: 'KOLOKVIJUM', naziv: '1', skolskaGodina: 2026, ...datumi,
       repoPutanja: 'https://github.com/owner/kolokvijum-1-2026-27' });
     TestBed.tick();
     expect(page.querySelector<HTMLAnchorElement>('a[href="https://github.com/owner/kolokvijum-1-2026-27"]')).toBeTruthy();
   });
 
-  it('vezuje repozitorijum i objavljuje folder za grupu iz izabranog termina', async () => {
+  it('superadmin može da doda datume već kreiranom roku', async () => {
+    login('SUPERADMIN');
+    page.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click();
+    TestBed.tick();
+    const rok = { id: 7, naziv: 'Januar', skolskaGodina: 2026, datumPocetka: null, datumKraja: null };
+    http.expectOne('/api/superadmin/rokovi').flush([rok]);
+    await harness.fixture.whenStable();
+    setField('postojeci-rok', '7');
+    setField('postojeci-pocetak', '2027-01-10');
+    setField('postojeci-kraj', '2027-01-25');
+    page.querySelector('#datumi-postojecih-rokova form')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const zahtev = http.expectOne('/api/superadmin/rokovi/7/datumi');
+    expect(zahtev.request.method).toBe('PUT');
+    expect(zahtev.request.body).toEqual({ datumPocetka: '2027-01-10', datumKraja: '2027-01-25' });
+    zahtev.flush({ ...rok, ...zahtev.request.body });
+    TestBed.tick();
+    expect(page.textContent).toContain('Datumi roka su sačuvani.');
+  });
+
+  it('zakazuje termin, vezuje repozitorijum i objavljuje folder za grupu', async () => {
     login();
     const ucionica = { id: 1, naziv: 'Lab 1' };
-    const rok = { id: 4, naziv: 'Januar', skolskaGodina: 2026, repoPutanja: null };
+    const rok = { id: 4, naziv: 'Januar', skolskaGodina: 2026, vrsta: 'ISPIT', repoPutanja: null };
     const grupa = { id: 6, naziv: 'Grupa A' };
     http.expectOne('/api/ucionice').flush([ucionica]);
     http
@@ -109,11 +131,21 @@ describe('Monitoring ispita', () => {
     setField('rok', '4');
     http
       .expectOne((request) => request.url === '/api/termini')
-      .flush([
-        { id: 5, ucionica, datum: '2026-01-15', vremePocetka: '09:00', vremeKraja: '11:00' },
-      ]);
+      .flush([]);
     await harness.fixture.whenStable();
-    setField('termin', '5');
+    page.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click();
+    TestBed.tick();
+    setField('datum-termina', '2027-01-15');
+    setField('pocetak-termina', '09:00');
+    setField('kraj-termina', '11:00');
+    page.querySelector('#novi-termin')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    const termin = http.expectOne('/api/termini');
+    expect(termin.request.method).toBe('POST');
+    expect(termin.request.body).toEqual({
+      datum: '2027-01-15', vremePocetak: '09:00', vremeKraja: '11:00', ucionicaId: 1, predmetId: 3, rokId: 4,
+    });
+    termin.flush(5);
+    TestBed.tick();
     const napredak = {
       ukupnoPrijavljenih: 0,
       preuzeli: 0,
@@ -123,8 +155,6 @@ describe('Monitoring ispita', () => {
       studenti: [],
     };
     http.expectOne('/api/monitoring/termin/5').flush(napredak);
-    page.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click();
-    TestBed.tick();
     http.expectOne('/api/rokovi/4').flush(rok);
     http.expectOne('/api/grupe?terminId=5').flush([]);
     http.expectOne('/api/prijave/predmet/3/rok/4').flush([]);
@@ -227,7 +257,10 @@ describe('Monitoring ispita', () => {
     http
       .expectOne('/api/predaje-predmet/moji')
       .flush([{ predmet: { id: 3, naziv: 'Programiranje' } }]);
-    http.expectOne('/api/rokovi').flush([{ id: 4, naziv: 'Januar', skolskaGodina: 2026 }]);
+    http.expectOne('/api/rokovi').flush([
+      { id: 4, naziv: 'Januar', skolskaGodina: 2026 },
+      { id: 8, naziv: '2', vrsta: 'KOLOKVIJUM', skolskaGodina: 2026 },
+    ]);
     await harness.fixture.whenStable();
 
     setField('ucionica', '1');
@@ -247,6 +280,7 @@ describe('Monitoring ispita', () => {
     );
     await harness.fixture.whenStable();
     expect(page.querySelector('#rok option[value="4"]')?.textContent).toContain('Januar · 2026/27');
+    expect(page.querySelector('#rok option[value="8"]')?.textContent).toContain('Kolokvijum 2 · 2026/27');
     const termini = page.querySelector<HTMLSelectElement>('#termin')!;
     expect(Array.from(termini.options, (option) => option.value)).toEqual(['', '5']);
     setField('termin', '5');

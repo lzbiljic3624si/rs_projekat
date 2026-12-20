@@ -436,7 +436,8 @@ class DopuneApiHttpTest {
         termin.setVrsta(VrstaProvere.KOLOKVIJUM);
         vreme("10:10:00");
         when(zadaci.pronadjiPoGrupi(3L)).thenReturn(Optional.of(zadatak));
-        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isOk());
+        mvc.perform(post("/api/prijave/grupa/3").with(student())).andExpect(status().isNoContent())
+                .andExpect(content().string(""));
         mvc.perform(get("/api/zadaci/grupa/3").with(student())).andExpect(status().isOk());
         verify(prijave, never()).save(any());
     }

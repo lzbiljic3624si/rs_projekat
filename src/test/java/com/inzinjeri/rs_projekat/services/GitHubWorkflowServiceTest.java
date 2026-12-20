@@ -81,6 +81,19 @@ class GitHubWorkflowServiceTest {
     }
 
     @Test
+    void studentNeMozeDaCitaRanijiRadDokPolazeDrugiTermin() {
+        rad.setStatus(StatusRada.PREDAT);
+        when(radovi.findById(8L)).thenReturn(Optional.of(rad));
+        when(radovi.postojiDrugiRadUToku(7L, 8L, LocalDate.of(2030, 6, 15), LocalTime.of(10, 30)))
+                .thenReturn(true);
+
+        assertThrows(ForbiddenException.class, () -> radService.arhiva(8L, false, studentAuth));
+        assertThrows(ForbiddenException.class, () -> radService.stablo(8L, false, studentAuth));
+        assertThrows(ForbiddenException.class, () -> radService.fajl(8L, "A.java", false, studentAuth));
+        verifyNoInteractions(github);
+    }
+
+    @Test
     void predajaCuvaBajtoveStvarnuPutanjuICommitTekPosleUspesnogUpisa() {
         Rad odgovor = radService.predaj(8L,List.of(file),List.of("src/A.java"),studentAuth);
         assertEquals(StatusRada.PREDAT,odgovor.getStatus()); assertEquals(submitted,odgovor.getGithubCommit());
@@ -309,6 +322,21 @@ class GitHubWorkflowServiceTest {
         assertEquals("https://github.com/prof/novembar/tree/" + submitted + "/" + folder, objavljen.getRepoPutanja());
         verify(github).publish(eq("prof/novembar"), eq(folder), anyList(), isNull());
         verify(zadaci).pronadjiFolderZaIzmenu("prof/novembar", folder, -1L);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"2", "Kolokvijum 2"})
+    void objavaKolokvijumaOrganizujeFolderPoSkolskojGodini(String nazivRoka) {
+        when(zadaci.pronadjiPoGrupi(3L)).thenReturn(Optional.empty());
+        Rok rok = grupa.getTermin().getRok();
+        rok.setNaziv(nazivRoka);
+        rok.setVrsta(VrstaProvere.KOLOKVIJUM);
+
+        Zadatak objavljen = zadatakService.objavi("Z1", 3L, List.of(file), List.of("A.java"), profesorAuth);
+
+        String folder = "kolokvijum-2-2030-31/Programiranje/Grupa1/zadatak";
+        assertEquals(folder, objavljen.getGithubFolder());
+        verify(github).publish(eq("prof/novembar"), eq(folder), anyList(), isNull());
     }
 
     @ParameterizedTest

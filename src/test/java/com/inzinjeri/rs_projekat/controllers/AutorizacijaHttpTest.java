@@ -70,6 +70,7 @@ class AutorizacijaHttpTest {
         when(predmeti.save(any())).thenReturn(predmet);
         when(radovi.predaj(any(), any())).thenReturn(rad);
         when(radovi.oceni(any(), any(), any())).thenReturn(rad);
+        when(prijave.prijaviSe(any(), any())).thenReturn(10L);
         when(zadaci.zaGrupu(any(), any())).thenReturn(new ZadatakResponse());
     }
 
@@ -100,7 +101,10 @@ class AutorizacijaHttpTest {
 
     @Test
     void samoSuperadminMozeDaKreiraPocetniRepo() throws Exception {
-        String body = "{\"vrsta\":\"KOLOKVIJUM\",\"naziv\":\"1\",\"skolskaGodina\":\"2026/27\"}";
+        String body = """
+                {"vrsta":"KOLOKVIJUM","naziv":"1","skolskaGodina":"2026/27",
+                 "datumPocetka":"2027-01-10","datumKraja":"2027-01-25"}
+                """;
         for (String uloga : List.of("PROFESOR", "STUDENT")) {
             mvc.perform(post("/api/superadmin/rokovi").with(user("test@test.rs").roles(uloga))
                     .contentType("application/json").content(body)).andExpect(status().isForbidden());

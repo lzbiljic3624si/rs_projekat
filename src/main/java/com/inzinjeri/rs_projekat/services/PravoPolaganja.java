@@ -1,11 +1,22 @@
 package com.inzinjeri.rs_projekat.services;
 
+import com.inzinjeri.rs_projekat.exceptions.ForbiddenException;
 import com.inzinjeri.rs_projekat.model.Grupa;
+import com.inzinjeri.rs_projekat.model.Rad;
 import com.inzinjeri.rs_projekat.model.Termin;
 import com.inzinjeri.rs_projekat.repositories.PrijavljenStudentRepository;
+import com.inzinjeri.rs_projekat.repositories.RadRepository;
+
+import java.time.LocalDateTime;
 
 final class PravoPolaganja {
     private PravoPolaganja() {}
+
+    static void proveriPristupFajlovimaDrugogRada(RadRepository radovi, Rad rad, LocalDateTime sada) {
+        if (radovi.postojiDrugiRadUToku(rad.getStudent().getId(), rad.getId(), sada.toLocalDate(), sada.toLocalTime())) {
+            throw new ForbiddenException("Pregled drugih radova je dostupan posle završetka termina.");
+        }
+    }
 
     static boolean ima(PrijavljenStudentRepository prijave, Long studentId, Grupa grupa) {
         Termin termin = grupa == null ? null : grupa.getTermin();

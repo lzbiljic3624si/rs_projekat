@@ -21,6 +21,8 @@ public final class EntityMappers {
         response.setSkolskaGodina(rok.getSkolskaGodina());
         response.setVrsta(rok.getVrsta() == null ? VrstaProvere.ISPIT : rok.getVrsta());
         response.setRepoPutanja(rok.getRepoPutanja());
+        response.setDatumPocetka(rok.getDatumPocetka());
+        response.setDatumKraja(rok.getDatumKraja());
         return response;
     }
 

@@ -67,7 +67,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/windows-demo").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers("/error").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/superadmin/rokovi").hasRole(Uloga.SUPERADMIN.name())
+                        .requestMatchers("/api/superadmin/rokovi", "/api/superadmin/rokovi/**").hasRole(Uloga.SUPERADMIN.name())
                         .requestMatchers(
                                 HttpMethod.POST,
                                 "/api/predmet/add",

@@ -49,6 +49,7 @@ public class RadnaKopijaService {
     public Projekat preuzmi(Long id, Authentication auth) {
         Rad rad = radovi.findById(id).orElseThrow(() -> new ResourceNotFoundException("Rad ne postoji"));
         proveriStudenta(rad, auth);
+        PravoPolaganja.proveriPristupFajlovimaDrugogRada(radovi, rad, LocalDateTime.now(clock));
         var kopija = kopije.findById(id);
         if (kopija.isPresent()) {
             return new Projekat(kopija.get().getRevizija(), kopija.get().getArhiva());

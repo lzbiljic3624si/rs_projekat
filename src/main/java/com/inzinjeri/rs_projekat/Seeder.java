@@ -247,6 +247,8 @@ public class Seeder implements CommandLineRunner {
                     return rokRepository.save(noviRok);
                 });
 
+        if (!rok.obuhvata(danas)) return;
+
         Ucionica ucionica = ucionicaRepository.findAll(Sort.by("id")).stream()
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Nije pronađena nijedna učionica."));

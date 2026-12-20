@@ -225,7 +225,7 @@ registerIpcHandlers({
 
 // Electron je spreman tek posle 'ready' događaja — tek tada smemo da pravimo prozore.
 app.whenReady().then(async () => {
-  if (demo) process.env.VIMKOD_API_URL = await demo.start();
+  if (demo) process.env.VIMKOD_API_URL = await demo.start(IS_SMOKE ? 20_000 : undefined);
   installMenu();
   createWindow();
 

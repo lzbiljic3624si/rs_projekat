@@ -7,7 +7,7 @@
         <p class="context-line">
           <span>{{ izbor.ucionica }}</span>
           <span>{{ izbor.predmet }}</span>
-          <span>{{ izbor.rok?.naziv }} {{ izbor.rok?.skolskaGodina | skolskaGodina }}</span>
+          <span>{{ izbor.rok | nazivRoka }} · {{ izbor.rok?.skolskaGodina | skolskaGodina }}</span>
           @if (izbor.termin; as t) {
             <span
               >{{ t.datum | date: 'dd.MM.yyyy.' }} {{ t.vremePocetka.slice(0, 5) }}–{{
@@ -58,7 +58,7 @@
           #ucionica
           class="form-select"
           [value]="ucionicaId()"
-          [disabled]="pripremaRadi() || !ucionice.hasValue()"
+          [disabled]="pripremaRadi() || zakazivanje() || !ucionice.hasValue()"
           (change)="ucionicaId.set(ucionica.value)"
         >
           <option value="">Izaberite učionicu</option>
@@ -76,7 +76,7 @@
           #predmet
           class="form-select"
           [value]="predmetId()"
-          [disabled]="pripremaRadi() || !predmeti().length"
+          [disabled]="pripremaRadi() || zakazivanje() || !predmeti().length"
           (change)="predmetId.set(predmet.value)"
         >
           <option value="">Izaberite predmet</option>
@@ -92,13 +92,13 @@
           #rok
           class="form-select"
           [value]="rokId()"
-          [disabled]="pripremaRadi() || !rokovi.hasValue()"
+          [disabled]="pripremaRadi() || zakazivanje() || !rokovi.hasValue()"
           (change)="rokId.set(rok.value)"
         >
           <option value="">Izaberite rok</option>
           @if (rokovi.hasValue()) {
             @for (stavka of rokovi.value(); track stavka.id) {
-              <option [value]="stavka.id">{{ stavka.naziv }} · {{ stavka.skolskaGodina | skolskaGodina }}</option>
+              <option [value]="stavka.id">{{ stavka | nazivRoka }} · {{ stavka.skolskaGodina | skolskaGodina }}</option>
             }
           }
         </select>
@@ -110,7 +110,7 @@
           #termin
           class="form-select"
           [value]="terminId()"
-          [disabled]="pripremaRadi() || !terminiUcionice().length"
+          [disabled]="pripremaRadi() || zakazivanje() || !terminiUcionice().length"
           (change)="terminId.set(termin.value)"
         >
           <option value="">Izaberite termin</option>
@@ -151,6 +151,52 @@
         <p class="mt-3 mb-0 text-secondary" role="status">
           U ovoj učionici nema termina za izabrani predmet i rok.
         </p>
+      }
+    }
+
+    @if (ucionicaId() && predmetId() && izabrano().rok; as rok) {
+      @if (rok.datumPocetka && rok.datumKraja) {
+        <p class="form-text mt-3 mb-0">
+          Rok traje od {{ rok.datumPocetka | date: 'dd.MM.yyyy.' }} do {{ rok.datumKraja | date: 'dd.MM.yyyy.' }}
+        </p>
+      }
+      <button
+        type="button"
+        class="btn btn-outline-primary mt-3"
+        [attr.aria-expanded]="dodavanjeTermina()"
+        [attr.aria-controls]="dodavanjeTermina() ? 'novi-termin' : null"
+        [disabled]="pripremaRadi() || zakazivanje() || !termini.hasValue()"
+        (click)="dodavanjeTermina.set(!dodavanjeTermina()); greskaTermina.set('')"
+      >
+        {{ dodavanjeTermina() ? 'Zatvori zakazivanje' : 'Dodaj termin' }}
+      </button>
+      @if (dodavanjeTermina()) {
+        <form id="novi-termin" class="mt-3" (submit)="zakaziTermin($event)">
+          <fieldset [disabled]="zakazivanje()">
+            <legend class="h6">Novi termin</legend>
+            <div class="row g-3">
+              <div class="col-sm-4">
+                <label for="datum-termina" class="form-label">Datum</label>
+                <input id="datum-termina" type="date" class="form-control" [formField]="poljaTermina.datum"
+                  [attr.min]="rok.datumPocetka" [attr.max]="rok.datumKraja" />
+              </div>
+              <div class="col-sm-4">
+                <label for="pocetak-termina" class="form-label">Vreme početka</label>
+                <input id="pocetak-termina" type="time" class="form-control" [formField]="poljaTermina.vremePocetak" />
+              </div>
+              <div class="col-sm-4">
+                <label for="kraj-termina" class="form-label">Vreme završetka</label>
+                <input id="kraj-termina" type="time" class="form-control" [formField]="poljaTermina.vremeKraja" />
+              </div>
+            </div>
+            <button type="submit" class="btn btn-primary mt-3" [disabled]="!poljaTermina().valid()">
+              Sačuvaj termin
+            </button>
+          </fieldset>
+          @if (greskaTermina(); as poruka) {
+            <p class="alert alert-danger mt-3 mb-0" role="alert">{{ poruka }}</p>
+          }
+        </form>
       }
     }
   </section>

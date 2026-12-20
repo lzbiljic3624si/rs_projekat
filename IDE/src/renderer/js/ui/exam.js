@@ -26,6 +26,12 @@
   }
 
   const studentName = (student) => [student.ime, student.prezime, student.brIndeksa].filter(Boolean).join(' ');
+  const periodName = ({ naziv, vrsta, skolskaGodina }) => {
+    const label = vrsta === 'KOLOKVIJUM' && !/^kolokvijum\b/i.test(naziv) ? 'Kolokvijum ' + naziv : naziv;
+    const year = Number.isInteger(skolskaGodina)
+      ? `${skolskaGodina}/${String((skolskaGodina + 1) % 100).padStart(2, '0')}` : skolskaGodina;
+    return [label, year].filter(Boolean).join(' · ');
+  };
   const termName = (term) => [term.vrsta === 'KOLOKVIJUM' ? 'Kolokvijum' : 'Ispit', term.datum,
     term.vremePocetka?.slice(0, 5), term.ucionica?.naziv].filter(Boolean).join(' · ');
   const groupName = (group) => [group.naziv, termName(group.termin)].filter(Boolean).join(' · ');
@@ -43,6 +49,7 @@
       this.filters = {};
       this.examRoots = new Set();
       this.readOnlyRoots = new Set();
+      this.reviewBlockedUntil = 0;
       this.decorations = editor.createDecorationsCollection();
       this.commentable = editor.createContextKey('rcodeCanComment', false);
       this.identity = {};
@@ -246,7 +253,7 @@
       const teacher = this.account.uloga === 'PROFESOR';
       const controls = [
         ['Predmet', 'predmetId', this.subjects || [], (s) => s.naziv],
-        ['Ispitni rok', 'rokId', this.periods || [], (s) => s.naziv + ' · ' + s.skolskaGodina],
+        ['Ispitni rok', 'rokId', this.periods || [], periodName],
         ['Termin', 'terminId', this.terms || [], termName, teacher ? 'Svi termini' : 'Izaberite termin'],
         ['Grupa', 'grupaId', this.groups || [], teacher && !this.choice.terminId ? groupName : (s) => s.naziv,
           teacher ? 'Sve grupe' : 'Izaberite grupu'],
@@ -292,7 +299,7 @@
         ...(teacher ? [] : [this.section('Podaci za polaganje', [this.studentFields(), this.schedule()])]),
         ...(!teacher && this.work ? [this.activeWork()] : []),
         ...(teacher ? [this.schedule()] : []),
-        ...(teacher ? this.teacherTools() : this.studentTools()),
+        ...(teacher ? this.teacherTools() : this.work ? [] : this.studentTools()),
       );
     }
 
@@ -301,7 +308,7 @@
       const withinExam = (file) => [...this.examRoots].some((root) => relative(root, file));
       const tabs = this.documents.docs.filter((doc) => withinExam(doc.path));
       if (tabs.some((doc) => this.documents.isDirty(doc))) {
-        throw new Error('Sa?uvajte izmene pre odjave.');
+        throw new Error('Sačuvajte izmene pre odjave.');
       }
       await VK.app.terminal.closeReview();
       await this.api.examLogout();
@@ -315,6 +322,7 @@
       this.readOnlyRoots.clear();
       this.account = null;
       this.work = null;
+      this.reviewBlockedUntil = 0;
       this.setSaveState('');
       this.review = null;
       this.profile = null;
@@ -347,12 +355,13 @@
       const group = this.choice.grupaId;
       const submissions = (this.works || []).filter(submitted);
       const pending = (this.works || []).some((work) => work.status === 'PREUZET' && work.zadatak.grupa.id === group);
-      const buttons = this.work ? null : !group
+      const buttons = !group
         ? el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za polaganje.' })
         : submissions.some((work) => work.zadatak.grupa.id === group)
           ? el('p', { class: 'exam-detail', text: 'Rad za ovu grupu je predat.' })
           : this.button((pending ? 'Nastavi ' : 'Započni ') + (this.isColloquium() ? 'kolokvijum' : 'ispit'),
             () => this.openTask(), true);
+      if (this.reviewBlockedUntil > performance.now()) return [buttons];
       return [
         buttons,
         this.section('Moje predaje', submissions.length
@@ -400,11 +409,16 @@
 
     async useProject(taskId, serverCopy) {
       const reopenTerminal = VK.app.terminal.running && VK.app.panel.current === 'terminal';
+      await this.closeReview();
       const work = await this.api.examPrepare(taskId, serverCopy);
+      for (const doc of [...this.documents.docs]) {
+        if ([...this.readOnlyRoots].some((root) => relative(root, doc.path))) this.documents.close(doc);
+      }
       if (this.work && this.work.directory !== work.directory) this.readOnlyRoots.add(this.work.directory);
       const now = performance.now();
       work.krajTerminaMono = now + work.preostaloTermina;
       work.krajPredajeMono = now + work.preostaloPredaje;
+      this.reviewBlockedUntil = work.krajTerminaMono;
       work.editVersion = 0;
       this.work = work;
       VK.app.onExamStart();
@@ -534,7 +548,13 @@
 
     tick() {
       this.timer.hidden = !this.work;
-      if (!this.work) return;
+      if (!this.work) {
+        if (this.reviewBlockedUntil && performance.now() >= this.reviewBlockedUntil) {
+          this.reviewBlockedUntil = 0;
+          this.render();
+        }
+        return;
+      }
       const examMs = this.remaining(this.work.krajTerminaMono);
       if (examMs <= 0 || this.finalRequested) {
         if (relative(this.work.directory, this.runner?.runDoc?.path)) this.runner.stop();
@@ -694,6 +714,7 @@
     }
 
     async openReview(rad) {
+      await this.closeReview();
       const [fresh, comments, directory] = await Promise.all([
         this.get('/rad/' + rad.id),
         this.get('/komentar/rad/' + rad.id),
@@ -877,7 +898,7 @@
       const file = relative(this.review?.directory, doc?.path);
       const commentable = Boolean(file && this.review?.rad && this.account?.uloga === 'PROFESOR');
       this.commentable.set(commentable);
-      this.editor.getDomNode().classList.toggle('exam-commentable', commentable);
+      this.editor.getDomNode()?.classList.toggle('exam-commentable', commentable);
       if (!doc) {
         this.decorations.clear();
         return;

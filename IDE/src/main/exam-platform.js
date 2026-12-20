@@ -152,6 +152,7 @@ class ExamPlatform {
     this.fetch = fetcher;
     this.session = null;
     this.active = null;
+    this.reviewBlockedUntil = 0;
     this.pending = false;
   }
 
@@ -235,6 +236,7 @@ class ExamPlatform {
     if (resume && (session.email !== this.session?.email || session.uloga !== this.session?.uloga)) {
       throw new Error('Prijavite se istim nalogom da nastavite otvoreni rad.');
     }
+    if (session.email !== this.session?.email) this.reviewBlockedUntil = 0;
     this.session = session;
     if (!resume) this.active = null;
     return { uloga: session.uloga, email: session.email };
@@ -248,6 +250,7 @@ class ExamPlatform {
     if (!token || uloga !== 'STUDENT' || typeof email !== 'string' || !email) {
       throw new Error('Windows demo prijava nije vratila studentski nalog.');
     }
+    if (email !== this.session?.email) this.reviewBlockedUntil = 0;
     this.session = this.loginSession(result, email);
     this.active = null;
     return { uloga, email };
@@ -278,6 +281,20 @@ class ExamPlatform {
   contains(directory, target) {
     const relative = path.relative(directory, target);
     return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith('..' + path.sep);
+  }
+
+  isStudentReviewBlocked() {
+    return this.session?.uloga === 'STUDENT' && (this.active || performance.now() < this.reviewBlockedUntil);
+  }
+
+  assertCanRead(target) {
+    if (this.isStudentReviewBlocked()
+        && (this.contains(path.join(this.dataPath(), 'pregledi'), target)
+          || (this.contains(path.join(this.dataPath(), 'ispiti'), target)
+            && (!this.active || !this.contains(this.active.directory, target))))) {
+      throw new Error('Pregled predaja je dostupan posle završetka termina.');
+    }
+    return target;
   }
 
   assertCanRun(target) {
@@ -323,6 +340,8 @@ class ExamPlatform {
     if (!Number.isFinite(remaining) || !Number.isFinite(grace)) throw new Error('Server nije vratio ispravan kraj termina.');
     const responseTime = performance.now();
     const deadline = responseTime + remaining;
+    this.reviewBlockedUntil = deadline;
+    this.reviewRequest = null;
     const account = createHash('sha256').update(this.base + '\n' + attempt.rad.student.id).digest('hex');
     const folder = path.join(this.dataPath(), 'ispiti', account, String(id(attempt.rad.id)));
     const selected = path.join(folder, 'aktivna');
@@ -439,6 +458,9 @@ class ExamPlatform {
   async review(itemId, task) {
     if (!this.session) throw new Error('Prvo se prijavite.');
     if (task) this.verifyRole('PROFESOR');
+    if (this.isStudentReviewBlocked()) {
+      throw new Error('Pregled predaja je dostupan posle završetka termina.');
+    }
     const session = this.session;
     const request = {};
     this.reviewRequest = request;

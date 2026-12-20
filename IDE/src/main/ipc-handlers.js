@@ -111,7 +111,7 @@ function registerIpcHandlers(deps) {
       properties: ['openDirectory'],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
-    const dir = result.filePaths[0];
+    const dir = exam.assertCanRead(result.filePaths[0]);
     workspace.allowDirectory(dir);
     lastDirectory = dir;
     return { path: dir, name: path.basename(dir) || dir };
@@ -128,7 +128,7 @@ function registerIpcHandlers(deps) {
       ],
     });
     if (result.canceled || result.filePaths.length === 0) return null;
-    const file = result.filePaths[0];
+    const file = exam.assertCanRead(result.filePaths[0]);
     workspace.allowFile(file);
     lastDirectory = path.dirname(file);
     return { path: file, content: await workspace.readTextFile(file) };
@@ -152,8 +152,8 @@ function registerIpcHandlers(deps) {
   });
 
   // ---- Fajl sistem (samo unutar dozvoljenih putanja — vidi workspace.js) ---------
-  handle('fs:read-directory', (dir) => workspace.listDirectory(dir));
-  handle('fs:read-file', (file) => workspace.readTextFile(file));
+  handle('fs:read-directory', (dir) => workspace.listDirectory(exam.assertCanRead(workspace.assertAllowed(dir))));
+  handle('fs:read-file', (file) => workspace.readTextFile(exam.assertCanRead(workspace.assertAllowed(file))));
   handle('fs:write-file', (file, content) => workspace.writeTextFile(exam.assertCanWrite(workspace.assertAllowed(file)), content));
 
   const terminalSender = (event) => {
@@ -162,7 +162,7 @@ function registerIpcHandlers(deps) {
       event.senderFrame?.url === pathToFileURL(rendererFile).href);
   };
   const projectRoot = (root) => {
-    const directory = workspace.assertAllowed(root);
+    const directory = exam.assertCanRead(workspace.assertAllowed(root));
     if (!workspace.roots.has(directory) || path.relative(directory, realpathSync(directory))) {
       throw new Error('Prvo otvorite običan folder projekta.');
     }

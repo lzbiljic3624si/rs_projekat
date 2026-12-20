@@ -10,6 +10,7 @@ import com.inzinjeri.rs_projekat.model.Zadatak;
 import com.inzinjeri.rs_projekat.model.Rad;
 import com.inzinjeri.rs_projekat.model.Rok;
 import com.inzinjeri.rs_projekat.model.StatusRada;
+import com.inzinjeri.rs_projekat.model.VrstaProvere;
 import com.inzinjeri.rs_projekat.repositories.*;
 import com.inzinjeri.rs_projekat.utils.EntityMappers;
 import com.inzinjeri.rs_projekat.utils.VremeTermina;
@@ -291,6 +292,13 @@ public class ZadatakService {
                     "Roku nedostaju naziv ili skolska godina");
         }
 
+        int godina = rok.getSkolskaGodina();
+        if (rok.getVrsta() == VrstaProvere.KOLOKVIJUM) {
+            String naziv = rok.getNaziv().trim().replaceFirst("(?i)^kolokvijum\\s+", "");
+            return GitHubFiles.segment(String.format(Locale.ROOT, "kolokvijum-%s-%d-%02d",
+                    naziv, godina, (godina + 1) % 100), "rok-" + rok.getId());
+        }
+
         String naziv = rok.getNaziv().trim().toLowerCase(Locale.ROOT);
 
         int mesec;
@@ -324,8 +332,6 @@ public class ZadatakService {
                     "Naziv roka mora sadrzati naziv meseca"
             );
         }
-
-        int godina = rok.getSkolskaGodina();
 
         // Januarski do oktobarski rokovi pripadaju narednoj kalendarskoj godini.
         if (mesec <= 10) {

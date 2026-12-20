@@ -17,6 +17,9 @@ public interface TerminRepository extends JpaRepository<Termin, Long> {
 
     boolean existsByUcionica_Id(Long ucionicaId);
 
+    @Query("select count(t) > 0 from Termin t where t.rok.id = :rokId and (t.datum < :pocetak or t.datum > :kraj)")
+    boolean postojiVanRoka(@Param("rokId") Long rokId, @Param("pocetak") LocalDate pocetak, @Param("kraj") LocalDate kraj);
+
     @Query("select count(t) > 0 from Termin t where t.id <> :id and t.ucionica.id = :ucionicaId and t.datum = :datum and t.vremePocetak < :kraj and t.vremeKraj > :pocetak")
     boolean postojiPreklapanjeOsim(@Param("id") Long id, @Param("ucionicaId") Long ucionicaId,
                                   @Param("datum") LocalDate datum, @Param("pocetak") LocalTime pocetak,

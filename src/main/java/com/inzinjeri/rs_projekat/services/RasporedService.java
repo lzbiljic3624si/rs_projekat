@@ -197,6 +197,7 @@ public class RasporedService {
 
     @Transactional
     public Termin izmeniTermin(Long id, TerminRequest request, Authentication auth) {
+        zakljucajRok(request.getRokId());
         Termin termin = terminRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Termin ne postoji"));
         if (termin.getPredmet() == null || termin.getRok() == null) {
@@ -231,8 +232,10 @@ public class RasporedService {
                         request.getUcionicaId())
                 .orElseThrow(() -> new ResourceNotFoundException("Ucionica ne postoji"));
 
-        Rok rok = rokRepository.findById(request.getRokId())
-                .orElseThrow(() -> new ResourceNotFoundException("Rok ne postoji"));
+        Rok rok = zakljucajRok(request.getRokId());
+        if (!rok.obuhvata(request.getDatum())) {
+            throw new BadRequestException("Datum termina mora biti u okviru roka");
+        }
         VrstaProvere vrsta = rok.getVrsta() == null ? VrstaProvere.ISPIT : rok.getVrsta();
         if (request.getVrsta() != null && request.getVrsta() != vrsta) {
             throw new ConflictException("Vrsta termina mora odgovarati vrsti roka");
@@ -258,6 +261,11 @@ public class RasporedService {
 
         VremeTermina.proveriPrePocetka(termin, LocalDateTime.now(clock));
         return termin;
+    }
+
+    private Rok zakljucajRok(Long id) {
+        return rokRepository.findByIdZaIzmenu(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Rok ne postoji"));
     }
 
     @Transactional

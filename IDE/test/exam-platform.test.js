@@ -67,6 +67,24 @@ test('Windows demo login uses server-confirmed student identity without sending 
 const revisionHeader = 'X-Radna-Revizija';
 const zip = (text) => zipSync({ 'src/Main.java': strToU8(text), 'resources/data.bin': Uint8Array.of(0, 255) });
 
+test('student cannot open earlier submissions during the exam or after submitting early', async () => {
+  const exam = new ExamPlatform({ workspace: new Workspace(), dataPath: () => os.tmpdir(),
+    fetcher: async (address) => {
+      assert.equal(new URL(address).pathname, '/api/auth/login');
+      return Response.json({ token: 'student-token', uloga: 'STUDENT' });
+    } });
+  await exam.login('student@raf.rs', 'password');
+  exam.active = { directory: 'student-work' };
+  await assert.rejects(exam.review(8), /posle završetka termina/);
+  const oldCopy = path.join(os.tmpdir(), 'pregledi', 'rad-8', 'Main.java');
+  assert.throws(() => exam.assertCanRead(oldCopy), /posle završetka termina/);
+  exam.active = null;
+  exam.reviewBlockedUntil = performance.now() + 60_000;
+  await assert.rejects(exam.review(8), /posle završetka termina/);
+  exam.reviewBlockedUntil = 0;
+  assert.equal(exam.assertCanRead(oldCopy), oldCopy);
+});
+
 test('professor can open filtered assignments and manage comments on read-only submissions', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'rcode-review-test-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

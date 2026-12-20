@@ -410,7 +410,7 @@ public class RadService {
 
     @Transactional(readOnly = true)
     public List<GitHubService.TreeEntry> stablo(Long id, boolean radna, Authentication auth) {
-        Rad rad = byId(id, auth);
+        Rad rad = radZaCitanjeFajlova(id, auth);
         if (!radna && rad.getRevizijaPredaje() != null) {
             return fajloviPotvrdjenePredaje(rad).stream().map(file ->
                     new GitHubService.TreeEntry(file.path(), "blob", null, file.content().length)).toList();
@@ -421,7 +421,7 @@ public class RadService {
 
     @Transactional(readOnly = true)
     public GitHubService.FileContent fajl(Long id, String path, boolean radna, Authentication auth) {
-        Rad rad = byId(id, auth);
+        Rad rad = radZaCitanjeFajlova(id, auth);
         if (!radna && rad.getRevizijaPredaje() != null) {
             String validated = GitHubFiles.path(path);
             var file = fajloviPotvrdjenePredaje(rad).stream().filter(item -> item.path().equals(validated))
@@ -434,10 +434,18 @@ public class RadService {
 
     @Transactional(readOnly = true)
     public byte[] arhiva(Long id, boolean radna, Authentication auth) {
-        Rad rad = byId(id, auth);
+        Rad rad = radZaCitanjeFajlova(id, auth);
         if (!radna && rad.getRevizijaPredaje() != null) return potvrdjeniProjekat(rad).arhiva();
         String commit = commitZaCitanje(rad, radna);
         return github.archive(rad.getGithubRepo(), commit, rad.getGithubFolder());
+    }
+
+    private Rad radZaCitanjeFajlova(Long id, Authentication auth) {
+        Rad rad = byId(id, auth);
+        if (auth.getAuthorities().stream().anyMatch(a -> "ROLE_STUDENT".equals(a.getAuthority()))) {
+            PravoPolaganja.proveriPristupFajlovimaDrugogRada(radRepository, rad, LocalDateTime.now(clock));
+        }
+        return rad;
     }
 
     private RadnaKopijaService.Projekat potvrdjeniProjekat(Rad rad) {

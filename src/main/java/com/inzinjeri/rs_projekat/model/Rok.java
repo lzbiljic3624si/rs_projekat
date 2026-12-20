@@ -5,6 +5,8 @@ import lombok.Data;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
+import java.time.LocalDate;
+
 @Entity
 @Data
 @Table(name="rok", uniqueConstraints = {
@@ -26,4 +28,11 @@ public class Rok {
     private VrstaProvere vrsta;
 
     private String repoPutanja;
+    private LocalDate datumPocetka;
+    private LocalDate datumKraja;
+
+    public boolean obuhvata(LocalDate datum) {
+        return (datumPocetka == null || !datum.isBefore(datumPocetka))
+                && (datumKraja == null || !datum.isAfter(datumKraja));
+    }
 }

@@ -11,6 +11,7 @@ import com.inzinjeri.rs_projekat.services.PrijavaService;
 import com.inzinjeri.rs_projekat.utils.EntityMappers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
@@ -46,8 +47,9 @@ public class PrijavaController {
     }
 
     @PostMapping("/grupa/{grupaId}")
-    public Long prijaviSe(@PathVariable Long grupaId, Authentication auth) {
-        return  prijavaService.prijaviSe(grupaId, auth);
+    public ResponseEntity<Long> prijaviSe(@PathVariable Long grupaId, Authentication auth) {
+        Long prijavaId = prijavaService.prijaviSe(grupaId, auth);
+        return prijavaId == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(prijavaId);
     }
 
     public record SpisakRequest(@NotEmpty @Size(max = 200) List<@NotBlank @Email String> emailovi) {}

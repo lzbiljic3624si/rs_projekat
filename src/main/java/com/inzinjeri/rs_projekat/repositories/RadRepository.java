@@ -24,6 +24,14 @@ public interface RadRepository extends JpaRepository<Rad, Long> {
             @Param("emailStudenta") String emailStudenta
     );
 
+    @Query("""
+            select count(r) > 0 from Rad r join r.zadatak.grupa.termin t
+            where r.student.id = :studentId and r.id <> :radId and r.vremePreuzimanja is not null
+              and t.datum = :datum and t.vremePocetak <= :vreme and t.vremeKraj > :vreme
+            """)
+    boolean postojiDrugiRadUToku(@Param("studentId") Long studentId, @Param("radId") Long radId,
+                                 @Param("datum") LocalDate datum, @Param("vreme") LocalTime vreme);
+
     // Da li ovaj student već ima rad za ovaj zadatak?
     boolean existsByStudent_IdAndZadatak_Id(Long studentId, Long zadatakId);
     Optional<Rad> findByStudent_IdAndZadatak_Id(Long studentId, Long zadatakId);

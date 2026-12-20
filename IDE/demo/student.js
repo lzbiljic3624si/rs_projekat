@@ -21,7 +21,7 @@ const routes = new Map([
   ['/api/grupe?terminId=3', groups],
 ]);
 
-async function start() {
+async function start(durationMs = 15 * 60_000) {
   const token = randomUUID();
   const radovi = new Map();
   const server = createServer(async (request, response) => {
@@ -62,7 +62,7 @@ async function start() {
       if (radna?.rad.status === 'PREDAT') return send(409, { message: 'Rad je već predat.' });
       if (!radna) {
         const rad = { id, zadatak: task(id), student: { ...profile, id: 1 }, status: 'PREUZET' };
-        radna = { rad, revizija: '0', archive: zipSync({ 'Main.java': strToU8('class Main {\n  public static void main(String[] args) {\n    // TODO: rešite probni zadatak\n  }\n}\n') }), kraj: Date.now() + 15 * 60_000 };
+        radna = { rad, revizija: '0', archive: zipSync({ 'Main.java': strToU8('class Main {\n  public static void main(String[] args) {\n    // TODO: rešite probni zadatak\n  }\n}\n') }), kraj: Date.now() + durationMs };
         radovi.set(id, radna);
       }
       return send(200, { rad: radna.rad, vremeServera: new Date(), krajTermina: new Date(radna.kraj), krajPredaje: new Date(radna.kraj + 300_000) });

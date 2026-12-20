@@ -1,9 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { HttpErrorResponse, httpResource } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, httpResource } from '@angular/common/http';
 import {
   afterNextRender,
   Component,
   computed,
+  DestroyRef,
   effect,
   ElementRef,
   inject,
@@ -12,7 +13,11 @@ import {
   untracked,
   viewChild,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { form, FormField, required } from '@angular/forms/signals';
+import { finalize } from 'rxjs';
 import { ExamPreparation } from './exam-preparation';
+import { NazivRokaPipe } from './naziv-roka.pipe';
 import { SkolskaGodinaPipe } from './skolska-godina.pipe';
 
 interface ImenovaniIzbor {
@@ -22,6 +27,9 @@ interface ImenovaniIzbor {
 
 interface Rok extends ImenovaniIzbor {
   skolskaGodina: number;
+  vrsta: Termin['vrsta'];
+  datumPocetka: string | null;
+  datumKraja: string | null;
 }
 
 interface Termin {
@@ -58,11 +66,13 @@ interface MonitoringResponse {
 
 @Component({
   selector: 'app-monitoring-dashboard',
-  imports: [DatePipe, ExamPreparation, SkolskaGodinaPipe],
+  imports: [DatePipe, ExamPreparation, FormField, NazivRokaPipe, SkolskaGodinaPipe],
   templateUrl: './monitoring-dashboard.html',
 })
 export class MonitoringDashboard {
   private readonly naslov = viewChild.required<ElementRef<HTMLHeadingElement>>('naslov');
+  private readonly http = inject(HttpClient);
+  private readonly destroyRef = inject(DestroyRef);
 
   protected readonly ucionice = httpResource<ImenovaniIzbor[]>(() => '/api/ucionice');
   private readonly zaduzenja = httpResource<{ predmet: ImenovaniIzbor }[]>(
@@ -101,6 +111,15 @@ export class MonitoringDashboard {
     this.terminiUcionice().find((termin) => String(termin.id) === this.terminId())?.vrsta ?? 'ISPIT',
   );
   protected readonly pripremaRadi = signal(false);
+  protected readonly dodavanjeTermina = signal(false);
+  protected readonly zakazivanje = signal(false);
+  protected readonly greskaTermina = signal('');
+  private readonly noviTermin = signal({ datum: '', vremePocetak: '', vremeKraja: '' });
+  protected readonly poljaTermina = form(this.noviTermin, (polja) => {
+    required(polja.datum);
+    required(polja.vremePocetak);
+    required(polja.vremeKraja);
+  });
   protected readonly monitoring = httpResource<MonitoringResponse>(() => {
     const id = this.terminId();
     return id ? `/api/monitoring/termin/${id}` : undefined;
@@ -211,6 +230,40 @@ export class MonitoringDashboard {
   protected promeniTermin() {
     this.izborOtvoren.set(true);
     setTimeout(() => this.prvoPolje().nativeElement.focus());
+  }
+
+  protected zakaziTermin(event: SubmitEvent) {
+    event.preventDefault();
+    const { rok } = this.izabrano();
+    const ucionica = this.ucionice.value()?.find(({ id }) => String(id) === this.ucionicaId());
+    if (!rok || !ucionica || !this.termini.hasValue() || !this.poljaTermina().valid() || this.zakazivanje()) return;
+    const podaci = this.noviTermin();
+    this.greskaTermina.set('');
+    this.zakazivanje.set(true);
+    this.http.post<number>('/api/termini', {
+      ...podaci,
+      ucionicaId: ucionica.id,
+      predmetId: Number(this.predmetId()),
+      rokId: rok.id,
+    }).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.zakazivanje.set(false)),
+    ).subscribe({
+      next: (id) => {
+        this.termini.update((termini) => [...(termini ?? []), {
+          id, ucionica, vrsta: rok.vrsta, datum: podaci.datum,
+          vremePocetka: podaci.vremePocetak, vremeKraja: podaci.vremeKraja,
+        }]);
+        this.terminId.set(String(id));
+        this.dodavanjeTermina.set(false);
+        this.noviTermin.set({ datum: '', vremePocetak: '', vremeKraja: '' });
+        this.izborOtvoren.set(false);
+        this.prikaziPripremu.set(true);
+        setTimeout(() => this.naslov().nativeElement.focus());
+      },
+      error: (error: HttpErrorResponse) =>
+        this.greskaTermina.set(error.error?.detail || 'Termin nije sačuvan. Pokušajte ponovo.'),
+    });
   }
 
   protected ponoviUcitavanjeIzbora() {

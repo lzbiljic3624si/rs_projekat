@@ -222,7 +222,7 @@
         if (matches.hits[0]?.path !== newPath) throw new Error('Pretraga nije pronašla novi fajl.');
         app.documents.activate(doc);
         const id = view.work.rad.id;
-        view.work.krajTerminaMono = performance.now() - 1;
+        await new Promise((resolve) => setTimeout(resolve, Math.max(0, view.remaining(view.work.krajTerminaMono))));
         view.tick();
         for (let attempt = 0; view.work && attempt < 200; attempt++) await new Promise((resolve) => setTimeout(resolve, 25));
         const rad = await view.get('/rad/' + id);
@@ -240,6 +240,10 @@
         }
         const blocked = await app.api.runProgram(doc.path).then(() => false, (error) => /samo dok je ispit u toku/.test(error.message));
         if (!blocked) throw new Error('Predati rad se još može pokrenuti.');
+        await view.logout();
+        if (view.account || !view.body.querySelector('input[type="email"]') || app.documents.docs.includes(doc)) {
+          throw new Error('Odjava nije zatvorila rad i prikazala prijavu.');
+        }
       });
 
       return { checks, finishedAt: new Date().toISOString() };

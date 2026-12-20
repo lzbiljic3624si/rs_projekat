@@ -17,6 +17,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 const { keywords } = require('../renderer/js/lint/java-linter');
 
 /** Folderi koje ne prikazujemo u Explorer-u (build izlaz, alati, sistem). */
@@ -35,6 +36,8 @@ class AccessDeniedError extends Error {
 }
 
 class Workspace {
+  #writes = new Map();
+
   constructor() {
     /** @type {Set<string>} apsolutne putanje dozvoljenih foldera */
     this.roots = new Set();
@@ -165,14 +168,37 @@ class Workspace {
   async writeTextFile(file, content) {
     const abs = this.assertAllowed(file);
     if (typeof content !== 'string') throw new TypeError('Sadržaj fajla mora biti tekst.');
+    const key = process.platform === 'win32' ? abs.toLowerCase() : abs;
+    const previous = this.#writes.get(key) ?? Promise.resolve();
+    // Ručno čuvanje, pokretanje i automatsko čuvanje mogu stići za isti fajl.
+    const write = previous.catch(() => {}).then(() => this.#replaceTextFile(abs, content));
+    this.#writes.set(key, write);
+    try {
+      await write;
+      return abs;
+    } finally {
+      if (this.#writes.get(key) === write) this.#writes.delete(key);
+    }
+  }
+
+  async #replaceTextFile(abs, content) {
     const temp = path.join(path.dirname(abs), '.vimkod-' + randomUUID());
     try {
       await fsp.writeFile(temp, content, { encoding: 'utf8', flag: 'wx' });
-      await fsp.rename(temp, abs);
+      for (let wait = 25; ; wait *= 2) {
+        try {
+          await fsp.rename(temp, abs);
+          break;
+        } catch (error) {
+          if (process.platform !== 'win32' || wait > 200 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) {
+            throw error;
+          }
+          await delay(wait);
+        }
+      }
     } finally {
       await fsp.rm(temp, { force: true });
     }
-    return abs;
   }
 }
 
