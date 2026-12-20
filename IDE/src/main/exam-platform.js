@@ -193,10 +193,12 @@ class ExamPlatform {
         try {
           const response = await this.api('/auth/obnovi', { method: 'POST', token: session.token, timeout: 5_000 });
           const next = await response.json();
-          if (this.session === session && next.token && next.uloga === session.uloga && next.email === session.email) {
+          if (this.session === session && next.token && next.email === session.email) {
             const renewed = this.loginSession(next, session.email);
-            if (renewed.expiresAt <= session.expiresAt) renewed.renewAt = renewed.expiresAt;
-            this.session = renewed;
+            if (renewed.uloga === session.uloga) {
+              if (renewed.expiresAt <= session.expiresAt) renewed.renewAt = renewed.expiresAt;
+              this.session = renewed;
+            }
           }
         } catch {
           // Ako obnova trenutno ne uspe, važeći token i dalje može da se koristi.
@@ -209,11 +211,12 @@ class ExamPlatform {
     if (this.session === session && Date.now() >= session.expiresAt) throw new Error(SESSION_EXPIRED);
   }
 
-  loginSession({ token, uloga, email, istice }, fallbackEmail) {
+  loginSession({ token, uloga, profesor, email, istice }, fallbackEmail) {
     const expiresAt = typeof istice === 'number' && istice < 1e12 ? istice * 1000
       : new Date(istice ?? NaN).getTime();
     const now = Date.now();
-    return { token, uloga, email: email || fallbackEmail, expiresAt,
+    const examRole = uloga === 'SUPERADMIN' && profesor === true ? 'PROFESOR' : uloga;
+    return { token, uloga: examRole, email: email || fallbackEmail, expiresAt,
       renewAt: expiresAt - Math.min(120_000, Math.max(5_000, (expiresAt - now) / 2)) };
   }
 

@@ -64,6 +64,32 @@ test('Windows demo login uses server-confirmed student identity without sending 
   assert.equal(exam.session.token, 'demo-token');
 });
 
+test('superadmin uses the professor view only with confirmed teaching rights', async () => {
+  const email = 'superadmin@fakultet.rs';
+  let profesor = false;
+  let renewals = 0;
+  const exam = new ExamPlatform({ workspace: new Workspace(), dataPath: () => os.tmpdir(),
+    fetcher: async (address, request) => {
+      const route = new URL(address).pathname;
+      if (route === '/api/auth/login' || route === '/api/auth/obnovi') {
+        if (route === '/api/auth/obnovi') renewals++;
+        return Response.json({
+          token: 'token-' + renewals, uloga: 'SUPERADMIN', profesor, email,
+          istice: new Date(Date.now() + (renewals + 1) * 3600_000),
+        });
+      }
+      assert.equal(route, '/api/rad/predmet/4');
+      assert.equal(request.headers.Authorization, 'Bearer token-1');
+      return Response.json([{ id: 11 }]);
+    } });
+  await assert.rejects(exam.login(email, 'password'), /Nalog nema ulogu/);
+  profesor = true;
+  assert.deepEqual(await exam.login(email, 'password'), { uloga: 'PROFESOR', email });
+  exam.session.renewAt = Date.now();
+  assert.deepEqual(await exam.request('GET', '/rad/predmet/4?rokId=10'), [{ id: 11 }]);
+  assert.equal(renewals, 1);
+});
+
 const revisionHeader = 'X-Radna-Revizija';
 const zip = (text) => zipSync({ 'src/Main.java': strToU8(text), 'resources/data.bin': Uint8Array.of(0, 255) });
 
