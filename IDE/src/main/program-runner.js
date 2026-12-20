@@ -50,7 +50,7 @@ class ProgramRunner {
     this.current = null;
   }
 
-  run(file, access, onEvent) {
+  run(file, access, onEvent, resolvedTarget) {
     this.stop();
     const runId = `program-${++this.counter}`;
     const state = { file, controller: new AbortController(), child: null, temp: null };
@@ -65,9 +65,10 @@ class ProgramRunner {
     const execute = async () => {
       try {
         signal.throwIfAborted();
-        const target = resolveTarget(file, access);
+        const target = resolvedTarget ?? resolveTarget(file, access);
         result = await runCommands(target, {
           env: this.env,
+          assertRun: access.assertRun,
           temp: async () => (state.temp = await fs.mkdtemp(path.join(os.tmpdir(), 'rcode-run-'))),
           step: (nextPhase, exe, args, options) => {
             signal.throwIfAborted();
@@ -101,12 +102,12 @@ class ProgramRunner {
     return runId;
   }
 
-  step(state, cwd, exe, args, { server, failure, command, capture } = {}, phase, emit, collect) {
+  step(state, cwd, exe, args, { server, failure, command, capture, windowsVerbatimArguments } = {}, phase, emit, collect) {
     const display = command || [exe, ...args].map((arg) => /\s/.test(arg) ? `"${arg}"` : arg).join(' ');
     emit({ type: 'phase', phase, command: display });
     return new Promise((resolve, reject) => {
       const child = spawn(exe, args, {
-        cwd, windowsHide: true, detached: !windows, stdio: ['pipe', 'pipe', 'pipe'],
+        cwd, windowsHide: true, detached: !windows, stdio: ['pipe', 'pipe', 'pipe'], windowsVerbatimArguments,
         env: server ? { ...this.env, BROWSER: 'none' } : this.env,
       });
       state.child = child;

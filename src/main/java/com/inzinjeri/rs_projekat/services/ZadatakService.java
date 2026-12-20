@@ -198,6 +198,7 @@ public class ZadatakService {
             throw new ConflictException("Repozitorijum objavljenog zadatka se ne menja");
         }
         String commit = github.publish(repo, folder, upload, zadatak.getGithubCommit());
+        github.rememberStarter(repo, commit, folder, upload);
         zadatak.setNaziv(naziv);
         zadatak.setGithubRepo(repo);
         zadatak.setGithubFolder(folder);

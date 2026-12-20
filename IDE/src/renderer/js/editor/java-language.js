@@ -12,7 +12,7 @@
       return VK.samePath(file.replace(/\\/g, '/').slice(0, prefix.length), prefix);
     };
 
-    async function query(model, method, position, token) {
+    async function query(model, method, position, token, options) {
       const root = explorer.root?.path;
       const doc = documents.docs.find((doc) => doc.model === model);
       if (!inRoot(doc?.path, root) || token?.isCancellationRequested || unavailable === root) return null;
@@ -21,7 +21,7 @@
         .map((item) => ({ file: item.path, text: item.model.getValue() }));
       try {
         const result = await api.javaLanguage(root, open, doc.path, method,
-          position && { line: position.lineNumber - 1, character: position.column - 1 });
+          position && { line: position.lineNumber - 1, character: position.column - 1 }, options);
         return token?.isCancellationRequested || model.isDisposed() || version !== model.getVersionId() ||
           explorer.root?.path !== root ? null : result;
       } catch (error) {
@@ -30,6 +30,7 @@
           unavailable = root;
           VK.toast(text, 'warning');
         }
+        if (['rename', 'prepareRename', 'formatting', 'quickFix'].includes(method)) throw error;
         return null;
       }
     }
@@ -40,7 +41,12 @@
         attemptedRoot = root;
         api.javaLanguage(root, [], null, 'initialize').catch(() => {});
       }
+      if (documents.isJava(doc)) query(doc.model, 'sync');
     });
+    const sync = VK.debounce((doc) => {
+      if (documents.isJava(doc) && !doc.model.isDisposed()) query(doc.model, 'sync');
+    }, 350);
+    documents.on('changed', sync);
 
     VK.registerJavaCompletion(monaco, editor, query, completion);
     monaco.languages.registerHoverProvider('java', {
@@ -79,6 +85,99 @@
           children: symbol.children?.map(convert),
         });
         return result?.map(convert) || [];
+      },
+    });
+
+    const writable = (doc) => doc && !doc.readOnly && !VK.app.exam.isReadOnly(doc.path);
+    const versions = () => new Map(documents.docs.map((doc) => [doc.model.uri.toString(), doc.model.getVersionId()]));
+    async function workspaceEdit(response, root, before, token, open = false) {
+      const changes = response?.documentChanges ?? Object.entries(response?.changes || {}).map(([uri, edits]) => ({
+        textDocument: { uri }, edits,
+      }));
+      if (changes.some((change) => !change.textDocument || !Array.isArray(change.edits))) {
+        throw new Error('Izmena zahteva preimenovanje ili kreiranje fajla. Java izvorni fajlovi nisu promenjeni.');
+      }
+      const targets = changes.map(({ textDocument, edits }) => ({ uri: monaco.Uri.parse(textDocument.uri), edits }));
+      if (targets.some(({ uri }) => uri.scheme !== 'file' || !/\.java$/i.test(uri.fsPath) || !inRoot(uri.fsPath, root))) {
+        throw new Error('Izmena obuhvata fajl van otvorenog Java projekta.');
+      }
+      const previous = documents.active;
+      let lastOpened;
+      try {
+        for (const { uri } of targets) {
+          if (token?.isCancellationRequested || explorer.root?.path !== root) return [];
+          if (!documents.find(uri.fsPath)) {
+            if (!open) return [];
+            lastOpened = await documents.open(uri.fsPath);
+          }
+        }
+        return targets.flatMap(({ uri, edits }) => {
+          const doc = documents.find(uri.fsPath);
+          const saved = before.get(doc?.model.uri.toString());
+          if (!writable(doc) || (saved === undefined ? documents.isDirty(doc) : saved !== doc.model.getVersionId())) {
+            throw new Error('Fajl je promenjen ili zaključan. Ponovite komandu.');
+          }
+          return edits.map((edit) => ({
+            resource: doc.model.uri, versionId: doc.model.getVersionId(),
+            textEdit: { range: range(edit.range), text: edit.newText },
+          }));
+        });
+      } finally {
+        if (previous && documents.active === lastOpened) documents.activate(previous);
+      }
+    }
+
+    monaco.languages.registerDocumentFormattingEditProvider('java', {
+      async provideDocumentFormattingEdits(model, settings, token) {
+        try {
+          return (await query(model, 'formatting', null, token, settings) || [])
+            .map((edit) => ({ range: range(edit.range), text: edit.newText }));
+        } catch (error) {
+          VK.toast(VK.errorMessage(error), 'error');
+          return [];
+        }
+      },
+    });
+    monaco.languages.registerRenameProvider('java', {
+      async resolveRenameLocation(model, position, token) {
+        try {
+          const result = await query(model, 'prepareRename', position, token);
+          if (!result) return { rejectReason: 'Java simbol ne može da se preimenuje.' };
+          const selection = range(result.range || result);
+          return { range: selection, text: result.placeholder || model.getValueInRange(selection) };
+        } catch (error) {
+          return { rejectReason: VK.errorMessage(error) };
+        }
+      },
+      async provideRenameEdits(model, position, newName, token) {
+        const root = explorer.root?.path;
+        const before = versions();
+        try {
+          const response = await query(model, 'rename', position, token, { newName });
+          if (!response) return { edits: [], rejectReason: 'Java simbol ne može da se preimenuje.' };
+          return { edits: await workspaceEdit(response, root, before, token, true) };
+        } catch (error) {
+          return { edits: [], rejectReason: VK.errorMessage(error) };
+        }
+      },
+    });
+    monaco.languages.registerCodeActionProvider('java', {
+      providedCodeActionKinds: ['quickfix'],
+      async provideCodeActions(model, selection, _, token) {
+        const root = explorer.root?.path;
+        const before = versions();
+        const actions = [];
+        try {
+          const position = { lineNumber: selection.startLineNumber, column: selection.startColumn };
+          for (const action of await query(model, 'quickFix', position, token) || []) {
+            if (!action.edit || action.disabled || action.command) continue;
+            const edits = await workspaceEdit(action.edit, root, before, token).catch(() => []);
+            if (edits.length) actions.push({ title: action.title, kind: 'quickfix', edit: { edits }, isPreferred: action.isPreferred });
+          }
+        } catch (error) {
+          if (!token.isCancellationRequested) VK.toast(VK.errorMessage(error), 'warning');
+        }
+        return { actions, dispose() {} };
       },
     });
     editor.addAction({
@@ -127,6 +226,12 @@
           VK.toast(VK.errorMessage(error), 'error');
         }
       },
+    });
+    editor.addAction({
+      id: 'rcode.java.intellijDefinition', label: 'Idi na deklaraciju (Ctrl+B)',
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyB],
+      precondition: 'editorLangId == java && !rcodeVim',
+      run: () => editor.getAction('rcode.java.definition').run(),
     });
     monaco.editor.registerEditorOpener({
       openCodeEditor: (source, resource, selection) => source === editor && openLocation(resource, selection),

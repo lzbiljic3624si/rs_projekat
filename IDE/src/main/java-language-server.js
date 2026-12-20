@@ -8,7 +8,7 @@ const { pathToFileURL } = require('node:url');
 
 const { LspTransport } = require('./lsp-transport');
 const requests = new Set(['completion', 'hover', 'signatureHelp', 'definition', 'typeDefinition',
-  'implementation', 'references', 'documentSymbol', 'typeHierarchy']);
+  'implementation', 'references', 'documentSymbol', 'typeHierarchy', 'formatting', 'prepareRename', 'rename', 'quickFix', 'sync']);
 
 async function findServer() {
   const extensions = path.join(os.homedir(), '.vscode', 'extensions');
@@ -32,7 +32,11 @@ class JavaLanguageServer extends LspTransport {
   async connection(root, importBuilds) {
     if (this.current?.root !== root) {
       this.dispose();
-      const session = { root, documents: new Map(), classFiles: new Set(), pending: new Map(), sequence: 0, buffer: Buffer.alloc(0) };
+      const diagnostics = new Map();
+      const session = { root, documents: new Map(), classFiles: new Set(), pending: new Map(), sequence: 0, buffer: Buffer.alloc(0),
+        diagnostics, onNotification({ method, params }) {
+          if (method === 'textDocument/publishDiagnostics') diagnostics.set(params.uri, params.diagnostics);
+        } };
       this.current = session;
       session.ready = this.start(session, importBuilds).catch((error) => {
         if (this.current === session) this.dispose();
@@ -101,12 +105,15 @@ class JavaLanguageServer extends LspTransport {
     await this.sendRequest(session, 'initialize', {
       processId: process.pid, rootUri: uri, workspaceFolders: folders,
       capabilities: {
-        workspace: { configuration: true, workspaceFolders: true },
+        workspace: { configuration: true, workspaceFolders: true,
+          workspaceEdit: { documentChanges: true, resourceOperations: ['rename', 'create', 'delete'] } },
         textDocument: {
           completion: { completionItem: { snippetSupport: true, documentationFormat: ['markdown', 'plaintext'] } },
           signatureHelp: { contextSupport: true, signatureInformation: { parameterInformation: { labelOffsetSupport: true } } },
           documentSymbol: { hierarchicalDocumentSymbolSupport: true },
           typeHierarchy: {},
+          rename: { prepareSupport: true },
+          codeAction: { codeActionLiteralSupport: { codeActionKind: { valueSet: ['quickfix'] } } },
         },
       },
       initializationOptions: { workspaceFolders: [uri], settings,
@@ -117,13 +124,14 @@ class JavaLanguageServer extends LspTransport {
     return session;
   }
 
-  async feature(root, importBuilds, openDocuments, file, method, position) {
+  async feature(root, importBuilds, openDocuments, file, method, position, options) {
     if (!requests.has(method)) throw new Error('Nepodržana Java analiza.');
     const session = await this.connection(root, importBuilds);
     const next = new Set(openDocuments.map((doc) => doc.file));
     for (const [previous] of session.documents) {
       if (next.has(previous)) continue;
       this.send(session, { method: 'textDocument/didClose', params: { textDocument: { uri: pathToFileURL(previous).href } } });
+      session.diagnostics.delete(pathToFileURL(previous).href);
       session.documents.delete(previous);
     }
     for (const doc of openDocuments) {
@@ -138,7 +146,17 @@ class JavaLanguageServer extends LspTransport {
       session.documents.set(doc.file, { text: doc.text, version: item.version });
     }
     const params = { textDocument: { uri: pathToFileURL(file).href } };
-    if (method !== 'documentSymbol') params.position = position;
+    if (method === 'sync') return null;
+    if (!['documentSymbol', 'formatting', 'quickFix'].includes(method)) params.position = position;
+    if (method === 'formatting') params.options = options;
+    if (method === 'rename') params.newName = options.newName;
+    if (method === 'quickFix') {
+      const diagnostics = (session.diagnostics.get(params.textDocument.uri) || []).filter(({ range }) =>
+        range.start.line <= position.line && position.line <= range.end.line);
+      return this.sendRequest(session, 'textDocument/codeAction', {
+        ...params, range: { start: position, end: position }, context: { diagnostics, only: ['quickfix'] },
+      });
+    }
     if (method === 'references') params.context = { includeDeclaration: true };
     if (method === 'signatureHelp') params.context = { triggerKind: 1, isRetrigger: false };
     if (method === 'typeHierarchy') {

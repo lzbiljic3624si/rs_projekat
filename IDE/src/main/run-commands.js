@@ -2,10 +2,29 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { findOnPath } = require('./java-toolchain');
+const { findOnPath, detectMainClass, detectPackage } = require('./java-toolchain');
 const { isFile, readJson } = require('./run-target');
 
 const windows = process.platform === 'win32';
+
+function javaBuildCommand(kind, cwd, args, env, assertRun) {
+  const tool = kind === 'maven' ? 'mvn' : 'gradle';
+  const suffix = windows ? (kind === 'maven' ? '.cmd' : '.bat') : '';
+  const wrapper = path.join(cwd, tool + 'w' + suffix);
+  const projectWrapper = isFile(wrapper);
+  const executable = projectWrapper ? wrapper : pathDirectories(env).map((dir) => path.join(dir, tool + suffix)).find(isFile);
+  if (!executable) throw new Error(`Nedostaje ${tool + suffix}. Dodajte Maven ili Gradle u PATH ili priložite wrapper projektu.`);
+  if (projectWrapper) assertRun(wrapper);
+  const command = [tool, ...args].join(' ');
+  if (!windows) return projectWrapper ? ['/bin/sh', [executable, ...args], { command }] : [executable, args, { command }];
+  if (/["%!\r\n]/.test(executable) || args.some((arg) => !/^[\p{L}\p{N}_.=$:-]+$/u.test(arg))) {
+    throw new Error('Putanja alata ili naziv Java klase nije podržan na Windows-u.');
+  }
+  const shell = path.join(env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows', 'System32', 'cmd.exe');
+  return [shell, ['/d', '/s', '/c', `""${executable}" ${args.join(' ')}"`], {
+    command, windowsVerbatimArguments: true,
+  }];
+}
 
 function pathDirectories(env) {
   return (env.PATH || env.Path || '').split(path.delimiter)
@@ -63,7 +82,7 @@ async function cmakeConfigureArgs(args, cmake, step) {
   return preset ? ['--preset', preset, ...args] : [...args, '-DCMAKE_BUILD_TYPE=Release'];
 }
 
-async function runCommands(target, { env, step, temp }) {
+async function runCommands(target, { env, step, temp, assertRun }) {
   const { kind, file, cwd } = target;
   const run = (exe, args, options) => step('run', exe, args, options);
   const build = (exe, args) => step('compile', exe, args);
@@ -71,6 +90,26 @@ async function runCommands(target, { env, step, temp }) {
   const ext = path.extname(file).toLowerCase();
 
   switch (kind) {
+    case 'maven':
+    case 'gradle': {
+      const maven = kind === 'maven';
+      const offline = target.offline ? [maven ? '-o' : '--offline'] : [];
+      const args = maven ? ['-B', ...offline] : ['--no-daemon', '--console=plain', ...offline];
+      if (target.mode === 'test') args.push('test');
+      else if (target.mode === 'build') args.push(maven ? 'test-compile' : 'testClasses');
+      else if (maven) {
+        const source = await fs.readFile(file, 'utf8');
+        const main = detectMainClass(source, path.basename(file, ext));
+        const pkg = detectPackage(source);
+        args.push('compile', 'exec:java', '-Dexec.mainClass=' + (pkg ? pkg + '.' : '') + main);
+      } else args.push('run');
+      const [exe, flags, options] = javaBuildCommand(kind, cwd, args, env, assertRun);
+      return step(target.mode === 'build' ? 'compile' : 'run', exe, flags, {
+        ...options, failure: maven
+          ? 'Proverite pom.xml, instalaciju Maven-a i lokalne zavisnosti. Pokretanje zahteva exec-maven-plugin.'
+          : 'Proverite Gradle, lokalne zavisnosti i application plugin za pokretanje.',
+      });
+    }
     case 'python': {
       const python = target.interpreter || need(windows ? ['python', 'python3'] : ['python3', 'python'], 'Python 3', env);
       const version = await step('run', python, ['--version'], { capture: true });
@@ -147,4 +186,4 @@ async function runCommands(target, { env, step, temp }) {
   }
 }
 
-module.exports = { runCommands };
+module.exports = { runCommands, javaBuildCommand };

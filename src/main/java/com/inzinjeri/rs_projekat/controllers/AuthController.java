@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 @RestController
 @AllArgsConstructor
@@ -34,5 +35,11 @@ public class AuthController {
     @PostMapping(path = "/login")
     public LoginResponse login(@RequestBody @Valid LogInRequest request){
         return EntityMappers.toLoginResponse(authService.login(request.getEmail(), request.getLozinka()));
+    }
+
+    @PostMapping("/obnovi")
+    @PreAuthorize("hasAnyRole('STUDENT', 'PROFESOR')")
+    public LoginResponse obnovi(JwtAuthenticationToken auth) {
+        return EntityMappers.toLoginResponse(authService.obnovi(auth.getToken()));
     }
 }

@@ -60,6 +60,8 @@
         <span class="sidebar-title">EXPLORER</span>
         <div class="sidebar-actions">
           <button id="explorer-new-file" class="icon-button" title="Novi Java fajl (Ctrl+Shift+N)"><i class="codicon codicon-new-file"></i></button>
+          <button id="explorer-new-class" class="icon-button" title="Nova Java klasa" aria-label="Nova Java klasa"><i class="codicon codicon-file-code"></i></button>
+          <button id="explorer-new-package" class="icon-button" title="Novi Java paket" aria-label="Novi Java paket"><i class="codicon codicon-folder"></i></button>
           <button id="explorer-open-folder" class="icon-button" title="Otvori folder…"><i class="codicon codicon-folder-opened"></i></button>
           <button id="explorer-refresh" class="icon-button" title="Osveži"><i class="codicon codicon-refresh"></i></button>
           <button id="explorer-collapse" class="icon-button" title="Skupi sve foldere"><i class="codicon codicon-collapse-all"></i></button>
@@ -145,6 +147,12 @@
           </form>
         </div>
         <div id="terminal-view" class="panel-view terminal-view" role="tabpanel" aria-labelledby="panel-tab-terminal" hidden>
+          <form id="review-terminal-tools" class="review-terminal-tools" hidden>
+            <strong>Izolovana testna kopija</strong>
+            <label>Port aplikacije <input id="review-preview-port" type="number" min="1" max="65535" value="3000" required></label>
+            <button id="review-preview" class="text-button" type="submit">Otvori aplikaciju</button>
+            <button id="review-terminal-stop" class="text-button" type="button">Zatvori testnu kopiju</button>
+          </form>
           <p id="terminal-status" role="status" hidden></p>
           <button id="terminal-reopen" class="text-button" type="button" hidden>Pokreni terminal</button>
           <div id="terminal-screen"></div>
@@ -178,6 +186,7 @@
     </div>
     <div class="statusbar-right">
       <span id="exam-clock" class="sb-item exam-clock" hidden></span>
+      <span id="exam-save-state" class="sb-item" role="status" hidden></span>
       <span id="sb-position" class="sb-item">Red 1, Kol 1</span>
       <span id="sb-indent" class="sb-item">Razmaci: 4</span>
       <span class="sb-item">UTF-8</span>
@@ -209,6 +218,7 @@
   <script src="js/editor/java-completion.js"></script>
   <script src="js/editor/language-items.js"></script>
   <script src="js/editor/java-language.js"></script>
+  <script src="js/editor/java-debug.js"></script>
   <script src="js/editor/project-language.js"></script>
   <script src="js/editor/theme.js"></script>
   <script src="js/editor/documents.js"></script>
@@ -216,6 +226,7 @@
   <script src="js/editor/vim-controller.js"></script>
   <script src="js/ui/tabs.js"></script>
   <script src="js/ui/explorer.js"></script>
+  <script src="js/ui/project-tools.js"></script>
   <script src="js/ui/panel.js"></script>
   <script src="js/ui/terminal.js"></script>
   <script src="js/ui/statusbar.js"></script>

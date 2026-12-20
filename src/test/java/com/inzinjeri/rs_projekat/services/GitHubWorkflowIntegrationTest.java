@@ -6,6 +6,7 @@ import com.inzinjeri.rs_projekat.repositories.ZadatakRepository;
 import com.sun.net.httpserver.HttpServer;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
@@ -51,7 +52,14 @@ class GitHubWorkflowIntegrationTest {
     @Autowired KomentarService komentari;
     @Autowired ZadatakRepository zadatakRepository;
     @Autowired RadRepository radRepository;
+    @Autowired RadnaKopijaService kopije;
     @Autowired FakeGitHub fake;
+
+    @BeforeEach
+    void resetujPozive() {
+        fake.calls.clear();
+        fake.failure = null;
+    }
 
     @TestConfiguration(proxyBeanMethods = false)
     static class TestConfig {
@@ -76,9 +84,13 @@ class GitHubWorkflowIntegrationTest {
         em.flush(); em.clear();
         assertEquals(SOURCE.commit(), zadatakRepository.findById(zadatakId).orElseThrow().getGithubCommit());
 
-        Long radId = radovi.preuzmi(zadatakId, student);
+        Long radId = radovi.zapocni(zadatakId, student).rad().getId();
         assertNotNull(radId);
         assertEquals(SOURCE.commit(), radRepository.findById(radId).orElseThrow().getIzvorniCommit());
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(kopije.preuzmi(radId, student).arhiva()))) {
+            assertEquals("A.txt", zip.getNextEntry().getName());
+            assertArrayEquals(bytes(SOURCE.text()), zip.readAllBytes());
+        }
         read(SOURCE);
         assertArrayEquals(bytes(SOURCE.text()), zadaci.fajl(zadatakId, "A.txt", student).content());
 
@@ -136,6 +148,45 @@ class GitHubWorkflowIntegrationTest {
                 .allMatch(c -> !fake.mapper.readTree(c.body()).get("force").asBoolean()));
         assertNull(fake.failure);
         assertTrue(fake.replies.isEmpty(), "Nisu izvrseni svi ocekivani GitHub zahtevi");
+    }
+
+    @Test
+    void predajaJeDostupnaPreObjaveNaGitHubuIKasnijeObjavljujeIstuVerziju() throws Exception {
+        Grupa grupa = pripremiGrupuIPrijavu();
+        Authentication profesor = auth("prof@raf.rs", "PROFESOR");
+        Authentication student = auth("pera@raf.rs", "STUDENT");
+        publication(EMPTY, SOURCE);
+        Long zadatakId = zadaci.objavi("Zadatak sa potvrdom", grupa.getId(), List.of(upload(SOURCE.text())), List.of("A.txt"), profesor).getId();
+        Long radId = radovi.preuzmi(zadatakId, student);
+        int requests = fake.calls.size();
+        String revizija = kopije.sacuvaj(radId, "0", List.of(upload("Radna kopija")), List.of("A.txt"), student);
+        Rad odgovor = radovi.predaj(radId, List.of(upload(SUBMITTED.text())), List.of("A.txt"), revizija, student);
+        String potvrda = odgovor.getRevizijaPredaje();
+        assertNotNull(potvrda);
+        assertNotEquals(revizija, potvrda);
+        em.flush(); em.clear();
+
+        assertEquals(StatusRada.PREDAT, radRepository.findById(radId).orElseThrow().getStatus());
+        assertEquals(List.of(radId), radRepository.predajeZaObjavu());
+        assertArrayEquals(bytes(SUBMITTED.text()), radovi.fajl(radId, "A.txt", false, profesor).content());
+        var zipBytes = radovi.arhivaPredmeta(grupa.getTermin().getPredmet().getId(), StatusRada.PREDAT,
+                grupa.getId(), grupa.getTermin().getId(), zadatakId, profesor);
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(zipBytes))) {
+            assertEquals(SOLUTION + "/A.txt", zip.getNextEntry().getName());
+            assertArrayEquals(bytes(SUBMITTED.text()), zip.readAllBytes());
+        }
+        assertEquals(requests, fake.calls.size());
+
+        publication(SOURCE, SUBMITTED);
+        radovi.objaviPotvrdjenuPredaju(radId);
+        em.flush(); em.clear();
+        radovi.objaviPotvrdjenuPredaju(radId);
+        Rad rad = radRepository.findById(radId).orElseThrow();
+        assertEquals(SUBMITTED.commit(), rad.getGithubCommit());
+        assertEquals(potvrda, rad.getRevizijaPredaje());
+        assertTrue(radRepository.predajeZaObjavu().isEmpty());
+        assertNull(fake.failure);
+        assertTrue(fake.replies.isEmpty());
     }
 
     private Grupa pripremiGrupuIPrijavu() {

@@ -36,6 +36,30 @@ test('F5 prepoznaje samostalne fajlove po ekstenziji', (t) => {
   assert.throws(() => resolve('main.txt'), /ne podržava/);
 });
 
+test('Java testovi koriste Maven ili Gradle wrapper otvorenog projekta', async (t) => {
+  const { write, location, access } = fixture(t);
+  const windows = process.platform === 'win32';
+  write('maven/pom.xml', '<project/>');
+  write('maven/src/test/java/XTest.java');
+  write('maven/' + (windows ? 'mvnw.cmd' : 'mvnw'), windows ? '@echo %*\r\n@exit /b 0\r\n' : 'printf "%s\\n" "$*"\n');
+  write('gradle/build.gradle');
+  write('gradle/src/test/java/XTest.java');
+  write('gradle/' + (windows ? 'gradlew.bat' : 'gradlew'), windows ? '@echo %*\r\n@exit /b 0\r\n' : 'printf "%s\\n" "$*"\n');
+  for (const [kind, args] of [['maven', /-B -o test/], ['gradle', /--no-daemon --console=plain --offline test/]]) {
+    const file = location(kind + '/src/test/java/XTest.java');
+    const target = resolveTarget(file, access, 'test');
+    assert.equal(target.kind, kind);
+    const runner = new ProgramRunner();
+    const events = [];
+    const exit = await new Promise((resolve) => runner.run(file, access, (event) => {
+      events.push(event);
+      if (event.type === 'exit') resolve(event);
+    }, { ...target, offline: true }));
+    assert.equal(exit.code, 0, JSON.stringify(events));
+    assert.match(events.filter(({ type }) => type === 'output').flatMap(({ segments }) => segments).map(({ text }) => text).join(''), args);
+  }
+});
+
 test('F5 koristi konfiguraciju projekta kojem pripada fajl', (t) => {
   const { write, location, resolve } = fixture(t);
   write('react/package.json', '{"dependencies":{"react":"*"},"scripts":{"dev":"vite"}}');

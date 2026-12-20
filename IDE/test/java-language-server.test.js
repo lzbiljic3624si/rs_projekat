@@ -24,8 +24,8 @@ test('JDT LS resolves Java inheritance across files and sees unsaved edits',
     await fs.writeFile(parent, 'package example; public class Parent<T> { protected T inherited(T value) { return value; } }');
     const saved = 'package example;\nclass Child extends Parent<String> {\n  void test() { this.inherited("value"); }\n}\n';
     await fs.writeFile(child, saved);
-    const feature = (method, text, line, character) =>
-      server.feature(root, false, [{ file: child, text }], child, method, { line, character });
+    const feature = (method, text, line, character, options) =>
+      server.feature(root, false, [{ file: child, text }], child, method, { line, character }, options);
     const position = saved.split('\n')[2].indexOf('inherited');
     const unsaved = saved.replace('inherited("value");', 'inh');
     const completion = await feature('completion', unsaved, 2, position + 3);
@@ -47,4 +47,19 @@ test('JDT LS resolves Java inheritance across files and sees unsaved edits',
     const [location] = Array.isArray(library) ? library : [library];
     assert.ok(location.uri.startsWith('jdt://contents/'));
     assert.match(await server.classFile(root, location.uri), /class String\b/);
+    const formatting = await feature('formatting', saved, 0, 0, { tabSize: 4, insertSpaces: true });
+    assert.ok(formatting.some(({ newText }) => newText.includes('    ')));
+    const rename = await feature('rename', saved, 2, position + 1, { newName: 'renamedMethod' });
+    assert.match(JSON.stringify(rename), /renamedMethod/);
+    assert.match(JSON.stringify(rename), /Parent\.java/);
+    assert.match(JSON.stringify(rename), /Child\.java/);
+    const missingImport = saved.replace('this.inherited("value");', 'List<String> list;');
+    const listColumn = missingImport.split('\n')[2].indexOf('List');
+    await feature('sync', missingImport, 2, listColumn);
+    let fixes = [];
+    for (let attempt = 0; attempt < 15 && !fixes.some((fix) => fix.edit); attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      fixes = await feature('quickFix', missingImport, 2, listColumn) || [];
+    }
+    assert.ok(fixes.some((fix) => JSON.stringify(fix.edit)?.includes('import java.util.List')), JSON.stringify(fixes));
   });

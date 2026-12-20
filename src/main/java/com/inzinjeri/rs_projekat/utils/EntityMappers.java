@@ -113,6 +113,7 @@ public final class EntityMappers {
         response.setVremePredaje(rad.getVremePredaje());
         response.setGithubCommit(rad.getGithubCommit());
         response.setIzvorniCommit(rad.getIzvorniCommit());
+        response.setRevizijaPredaje(rad.getRevizijaPredaje());
         return response;
     }
 

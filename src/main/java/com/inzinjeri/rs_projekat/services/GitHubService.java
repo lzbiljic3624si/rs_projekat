@@ -24,10 +24,13 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -37,15 +40,24 @@ import java.util.zip.ZipOutputStream;
 public class GitHubService {
     private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
     private static final int MAX_REF_ATTEMPTS = 3;
+    static final long MAX_EXPORT_BYTES = 100L * 1024 * 1024;
+    static final int MAX_EXPORT_FILES = 20_000;
+    private static final int MAX_CACHED_STARTERS = 16;
+    private final Map<Starter, CompletableFuture<byte[]>> starters = new LinkedHashMap<>(16, 0.75f, true);
     private final RestClient client;
     private final JsonMapper mapper = JsonMapper.builder().build();
     private final String owner;
     private final String token;
 
     public record UploadFile(String path, byte[] content) {}
+    private record Starter(String repo, String commit, String folder) {}
     public record TreeEntry(String path, String type, String sha, long size) {}
     public record FileContent(String path, String sha, String commit, byte[] content, boolean binary) {}
-    public record ArchiveSource(Long radId, String repo, String commit, String folder) {}
+    public record ArchiveSource(Long radId, String repo, String commit, String folder, List<UploadFile> files) {
+        public ArchiveSource(Long radId, String repo, String commit, String folder) {
+            this(radId, repo, commit, folder, null);
+        }
+    }
 
     @Autowired
     public GitHubService(@Value("${app.github.owner:}") String owner,
@@ -161,6 +173,47 @@ public class GitHubService {
         }
     }
 
+    void rememberStarter(String repo, String commit, String folder, List<UploadFile> files) {
+        byte[] archive = RadnaKopijaService.zip(files);
+        synchronized (starters) {
+            starters.put(new Starter(repo, commit, folder), CompletableFuture.completedFuture(archive));
+            trimStarters();
+        }
+    }
+
+    byte[] starterArchive(String repo, String commit, String folder) {
+        Starter key = new Starter(repo, commit, folder);
+        var loading = new CompletableFuture<byte[]>();
+        CompletableFuture<byte[]> existing;
+        synchronized (starters) {
+            existing = starters.putIfAbsent(key, loading);
+        }
+        if (existing == null) {
+            try {
+                loading.complete(archive(repo, commit, folder));
+            } catch (RuntimeException error) {
+                loading.completeExceptionally(error);
+                synchronized (starters) { starters.remove(key, loading); }
+            } finally {
+                synchronized (starters) { trimStarters(); }
+            }
+            existing = loading;
+        }
+        try {
+            return existing.join();
+        } catch (CompletionException error) {
+            if (error.getCause() instanceof RuntimeException cause) throw cause;
+            throw error;
+        }
+    }
+
+    private void trimStarters() {
+        var entries = starters.values().iterator();
+        while (starters.size() > MAX_CACHED_STARTERS && entries.hasNext()) {
+            if (entries.next().isDone()) entries.remove();
+        }
+    }
+
     // Pakuje vise radova u jedan ZIP i cuva njihove putanje unutar arhive.
     public byte[] archiveMany(List<ArchiveSource> sources){
 
@@ -184,6 +237,11 @@ public class GitHubService {
                         "Rad je prosledjen vise puta");
             }
 
+            if (source.files() != null) {
+                GitHubFiles.path(source.folder());
+                if (!source.files().isEmpty()) validateUpload(source.files());
+                continue;
+            }
             if (source.repo() == null || source.repo().isBlank()
                     || source.commit() == null || source.commit().isBlank()
                     || source.folder() == null || source.folder().isBlank()) {
@@ -208,12 +266,11 @@ public class GitHubService {
 
             Set<String> zipPaths = new HashSet<>();
             for (ArchiveSource source : sources) {
-                // Ucitavamo fajlove iz sacuvane GitHub verzije rada.
-                List<TreeEntry> entries = treeAt(
-                        source.repo(),
-                        source.commit(),
-                        source.folder()
-                );
+                Map<String, UploadFile> local = source.files() == null ? Map.of() : source.files().stream()
+                        .collect(Collectors.toMap(UploadFile::path, Function.identity()));
+                List<TreeEntry> entries = source.files() == null
+                        ? treeAt(source.repo(), source.commit(), source.folder())
+                        : source.files().stream().map(file -> new TreeEntry(file.path(), "blob", null, file.content().length)).toList();
 
                 int radFiles = 0;
 
@@ -226,9 +283,8 @@ public class GitHubService {
                     fileCount++;
                     total += entry.size();
 
-                    if (fileCount > GitHubFiles.MAX_FILES
-                            || total > GitHubFiles.MAX_TOTAL_BYTES) {
-                        throw limit();
+                    if (fileCount > MAX_EXPORT_FILES || total > MAX_EXPORT_BYTES) {
+                        throw exportLimit();
                     }
 
                     // Cuvamo originalnu strukturu putanje.
@@ -240,17 +296,14 @@ public class GitHubService {
                     }
 
                     // Preuzimamo stvarni sadrzaj fajla.
-                    FileContent file = readBlob(
-                            source.repo(),
-                            source.commit(),
-                            entry
-                    );
+                    byte[] content = source.files() == null ? readBlob(source.repo(), source.commit(), entry).content()
+                            : local.get(entry.path()).content();
 
                     ZipEntry zipped = new ZipEntry(zipPath);
                     zipped.setTime(0);
 
                     zip.putNextEntry(zipped);
-                    zip.write(file.content());
+                    zip.write(content);
                     zip.closeEntry();
 
                     radFiles++;
@@ -270,6 +323,10 @@ public class GitHubService {
         } catch (IOException e){
             throw new GitHubException(502, "Nije moguce pripremiti zajednicku ZIP arhivu");
         }
+    }
+
+    static GitHubException exportLimit() {
+        return new GitHubException(413, "Zajednički ZIP može imati do 20.000 fajlova i 100 MiB. Izaberite uži filter.");
     }
 
     // Objavljuje folder; expectedCommit stiti postojeci rad od pregazivanja tudjih izmena.

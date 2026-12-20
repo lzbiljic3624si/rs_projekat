@@ -38,6 +38,7 @@
       this.body = $('exam-body');
       this.feedback = $('exam-feedback');
       this.timer = $('exam-clock');
+      this.saveState = $('exam-save-state');
       this.choice = {};
       this.filters = {};
       this.examRoots = new Set();
@@ -58,12 +59,17 @@
       };
       for (const event of ['activated', 'renamed']) documents.on(event, activate);
       const localSave = VK.debounce(() => {
-        if (!this.finalRequested) this.flushProject().catch((error) => this.message(VK.errorMessage(error), true));
+        if (!this.finalRequested) this.flushProject().catch((error) => {
+          this.setSaveState('Lokalno čuvanje nije uspelo');
+          this.message(VK.errorMessage(error), true);
+        });
       }, 350);
       const saveToGithub = VK.debounce(() => this.autosave(), GITHUB_SAVE_DELAY_MS);
       const mark = VK.debounce(() => this.markLines(), 120);
       documents.on('changed', (doc) => {
         if (relative(this.work?.directory, doc.path)) {
+          this.work.editVersion++;
+          this.setSaveState('Čuvanje izmena…');
           localSave();
           saveToGithub();
         }
@@ -82,6 +88,14 @@
         run: () => this.showCommentLine(editor.getPosition()?.lineNumber),
       });
       $('exam-close').addEventListener('click', () => this.toggle(false));
+      explorer.on('root-changed', () => {
+        const directory = this.review?.directory;
+        if (!directory || VK.samePath(explorer.root?.path, directory)) return;
+        this.closeCommentLine();
+        this.review = null;
+        this.render();
+        this.api.examCloseReview(directory).catch((error) => this.message(VK.errorMessage(error), true));
+      });
       setInterval(() => this.tick(), 1000);
       setInterval(() => this.autosave(), AUTOSAVE_MS);
       this.render();
@@ -118,7 +132,13 @@
         await action();
         if (this.feedback.textContent === 'Obrada je u toku…') this.message('');
       } catch (error) {
-        this.message(VK.errorMessage(error), true);
+        const message = VK.errorMessage(error);
+        if (this.account && message.includes('Prijava nije važeća. Prijavite se ponovo.')) {
+          this.loginExpired = true;
+          this.toggle(true);
+          this.render();
+        }
+        this.message(message, true);
       } finally {
         this.body.inert = false;
         this.busy = false;
@@ -126,7 +146,7 @@
     }
 
     autosave() {
-      if (this.work && !this.finalRequested && this.remaining(this.work.krajTerminaMono) > 0) {
+      if (this.work && !this.loginExpired && !this.finalRequested && this.remaining(this.work.krajTerminaMono) > 0) {
         this.run(() => this.sync(false), { quiet: true });
       }
     }
@@ -139,7 +159,8 @@
     }
 
     loginForm() {
-      const email = el('input', { type: 'email', required: true, autocomplete: 'username', value: this.identity.email || '' });
+      const email = el('input', { type: 'email', required: true, autocomplete: 'username', readonly: this.loginExpired,
+        value: this.loginExpired ? this.account.email : this.identity.email || '' });
       const password = el('input', { type: 'password', required: true, autocomplete: 'current-password' });
       return el('form', { class: 'exam-stack', onsubmit: (event) => {
         event.preventDefault();
@@ -156,8 +177,14 @@
     }
 
     async signIn(email, password) {
-      this.account = await this.api.examLogin(email, password);
+      const resume = Boolean(this.loginExpired);
+      this.account = await this.api.examLogin(email, password, resume);
+      this.loginExpired = false;
       this.render();
+      if (resume && this.work) {
+        this.work.nextFinalAttempt = undefined;
+        return;
+      }
       await this.loadHome();
       this.render();
     }
@@ -248,8 +275,8 @@
 
     render() {
       const who = $('exam-account');
-      if (!this.account) {
-        who.textContent = '';
+      if (!this.account || this.loginExpired) {
+        who.textContent = this.account?.email || '';
         this.body.replaceChildren(this.loginForm());
         return;
       }
@@ -276,6 +303,7 @@
       if (tabs.some((doc) => this.documents.isDirty(doc))) {
         throw new Error('Sa?uvajte izmene pre odjave.');
       }
+      await VK.app.terminal.closeReview();
       await this.api.examLogout();
       this.closeCommentLine();
       for (const doc of tabs) this.documents.close(doc);
@@ -287,6 +315,7 @@
       this.readOnlyRoots.clear();
       this.account = null;
       this.work = null;
+      this.setSaveState('');
       this.review = null;
       this.profile = null;
       this.works = [];
@@ -333,7 +362,7 @@
     }
 
     activeWork() {
-      const local = el('p', { class: 'exam-detail', text: this.work.syncLabel || 'Izmene se automatski čuvaju na GitHub-u.' });
+      const local = el('p', { class: 'exam-detail', text: this.work.syncLabel });
       this.syncLabel = local;
       return this.section(this.work.rad.zadatak.naziv, [
         local,
@@ -370,15 +399,20 @@
     }
 
     async useProject(taskId, serverCopy) {
+      const reopenTerminal = VK.app.terminal.running && VK.app.panel.current === 'terminal';
       const work = await this.api.examPrepare(taskId, serverCopy);
       if (this.work && this.work.directory !== work.directory) this.readOnlyRoots.add(this.work.directory);
       const now = performance.now();
       work.krajTerminaMono = now + work.preostaloTermina;
       work.krajPredajeMono = now + work.preostaloPredaje;
+      work.editVersion = 0;
       this.work = work;
+      VK.app.onExamStart();
+      this.setSaveState('Rad otvoren iz lokalne kopije');
       this.finalRequested = false;
       this.review = null;
       await this.openFolder(work.directory, work.rad.zadatak.naziv);
+      if (reopenTerminal) VK.commands.execute('view.showTerminal');
       this.render();
       this.tick();
       this.message(this.isColloquium() ? 'Kolokvijum je započet.' : 'Ispit je započet.');
@@ -425,8 +459,13 @@
       const work = this.work;
       if (!work) return;
       const flush = (this.flushing || Promise.resolve()).catch(() => {}).then(async () => {
+        const version = work.editVersion;
         for (const doc of [...this.documents.docs]) {
           if (relative(work.directory, doc.path) && this.documents.isDirty(doc)) await this.documents.save(doc, { silent: true });
+        }
+        if (this.work === work && version === work.editVersion && work.localVersion !== version) {
+          work.localVersion = version;
+          this.setSaveState('Sačuvano lokalno · ' + this.saveTime());
         }
       });
       this.flushing = flush;
@@ -439,11 +478,12 @@
 
     async sync(final, poIsteku = false) {
       if (!this.work) return;
-      await this.flushProject();
-      if (final && this.documents.docs.some((doc) => relative(this.work.directory, doc.path) && this.documents.isDirty(doc))) {
-        throw new Error('Kod se još menja. Sačuvajte fajlove pa ponovite predaju.');
-      }
       try {
+        await this.flushProject();
+        if (this.documents.docs.some((doc) => relative(this.work.directory, doc.path) && this.documents.isDirty(doc))) {
+          throw new Error('Izmene još nisu sačuvane na disku.');
+        }
+        const version = this.work.editVersion;
         const result = await this.api.examSync(final, poIsteku);
         if (final) {
           this.works = [...(this.works || []).filter((item) => item.id !== result.rad.id), result.rad];
@@ -453,25 +493,39 @@
           this.tick();
           this.render();
           if (result.matches === false) {
+            this.setSaveState('Predat je raniji rad');
             this.message('Na serveru je zaključana druga verzija. Poslednje izmene su sačuvane lokalno.', true);
           } else if (result.matches === null) {
+            this.setSaveState('Predato · lokalna verzija nije potvrđena');
             this.message('Rad je zaključan na serveru. Podudaranje sa lokalnim fajlovima nije potvrđeno.', true);
           } else {
-            this.message('Rad je uspešno predat.');
+            const receipt = result.rad.revizijaPredaje ? ' · ' + result.rad.revizijaPredaje : '';
+            this.setSaveState('Rad predat · ' + this.saveTime(result.rad.vremePredaje) + receipt);
+            this.message('Rad je uspešno predat' + receipt + '.');
             toast('Rad je uspešno predat.', 'success');
           }
-        } else if (!result.unchanged) {
-          this.work.syncLabel = 'Radna kopija sačuvana na GitHub-u u ' + new Date().toLocaleTimeString('sr-Latn-RS') + '.';
-          this.syncLabel.textContent = this.work.syncLabel;
+        } else if (!result.unchanged && this.work.editVersion === version) {
+          this.setSaveState('Serverska kopija potvrđena · ' + this.saveTime() + ' · ' + result.revision.slice(0, 8));
           this.message('');
         }
       } catch (error) {
         if (this.work) {
-          this.work.syncLabel = 'Slanje nije potvrđeno. Lokalni fajlovi su sačuvani.';
-          this.syncLabel.textContent = this.work.syncLabel;
+          const isDirty = this.documents.docs.some((doc) => relative(this.work.directory, doc.path) && this.documents.isDirty(doc));
+          this.setSaveState(isDirty ? 'Izmene još nisu sačuvane' : 'Sačuvano lokalno · slanje nije potvrđeno');
         }
         throw error;
       }
+    }
+
+    saveTime(value = Date.now()) {
+      return new Date(value).toLocaleTimeString('sr-Latn-RS');
+    }
+
+    setSaveState(label) {
+      this.saveState.textContent = label;
+      this.saveState.hidden = !label;
+      if (this.work) this.work.syncLabel = label;
+      if (this.syncLabel?.isConnected) this.syncLabel.textContent = label;
     }
 
     remaining(deadline) {
@@ -487,7 +541,7 @@
         this.updateEditorReadOnly();
         const auto = examMs <= 0 && (this.work.nextFinalAttempt === undefined ||
           (this.remaining(this.work.krajPredajeMono) > 0 && performance.now() >= this.work.nextFinalAttempt));
-        if (!this.busy && (this.finalRequested || auto)) {
+        if (!this.busy && !this.loginExpired && (this.finalRequested || auto)) {
           const poIsteku = !this.finalRequested;
           this.finalRequested = true;
           this.work.nextFinalAttempt = performance.now() + GITHUB_SAVE_DELAY_MS;
@@ -628,6 +682,7 @@
         el('span', {}, [
           el('strong', { text: teacher ? studentName(rad.student) : rad.zadatak.naziv }),
           el('small', { text: statusNames[rad.status] + (rad.poeni == null ? '' : ' · ' + rad.poeni + ' poena') }),
+          rad.revizijaPredaje && el('small', { text: this.saveTime(rad.vremePredaje) + ' · ' + rad.revizijaPredaje }),
         ]),
         this.button(teacher ? 'Otvori rad' : 'Otvori', () => this.openReview(rad)),
       ]);
@@ -666,7 +721,23 @@
         el('p', { class: 'exam-detail', text: [rad.zadatak.naziv, groupName(rad.zadatak.grupa), studentName(rad.student),
           'Samo za čitanje', rad.poeni == null ? null : rad.poeni + ' poena'].filter(Boolean).join(' · ') }),
         teacher && el('p', { class: 'exam-detail', text: 'Kliknite na broj reda u editoru da dodate komentar.' }),
+        el('div', { class: 'exam-actions' }, [
+          teacher && submitted(rad) && this.button('Pokreni u testnoj kopiji', () => VK.app.terminal.open(this.review.directory), true),
+          this.button('Zatvori pregled', () => this.closeReview()),
+        ]),
       ]);
+    }
+
+    async closeReview() {
+      const directory = this.review?.directory;
+      if (!directory) return;
+      await VK.app.terminal.closeReview();
+      await this.api.examCloseReview(directory);
+      this.closeCommentLine();
+      this.review = null;
+      for (const doc of this.documents.docs.filter((item) => relative(directory, item.path))) this.documents.close(doc);
+      if (VK.samePath(this.explorer.root?.path, directory)) await VK.commands.execute('file.openExamples');
+      this.render();
     }
 
     closeCommentLine() {

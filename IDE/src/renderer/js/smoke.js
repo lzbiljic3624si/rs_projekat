@@ -20,6 +20,7 @@
     'examIdentity', 'examLogin', 'examLogout', 'examRequest', 'examPrepare',
     'examSync', 'examNewSource', 'examPublish', 'examReview', 'examDownload',
     'startTerminal', 'writeTerminal', 'resizeTerminal', 'onTerminalEvent',
+    'searchProject', 'createJava',
   ];
 
   VK.smoke = {
@@ -181,33 +182,60 @@
 
       if (info.isSmoke && info.demoStudent) await step('Ispit: početak, čuvanje, istek i blokada pokretanja', async () => {
         const view = app.exam;
+        await app.terminal.open();
         await view.run(() => view.openTask());
         if (!view.work || view.timer.hidden || !view.timer.textContent.startsWith('Do kraja ispita')) {
           throw new Error('Rad ili tajmer se nisu pokrenuli.');
         }
+        for (let attempt = 0; (!app.terminal.running || app.terminal.starting) && attempt < 200; attempt++) {
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
+        if (!app.terminal.running || app.terminal.starting) throw new Error('Terminal nije ponovo otvoren za ispit.');
+        await new Promise((resolve, reject) => {
+          let output = '';
+          const done = (error) => {
+            clearTimeout(timeout);
+            unsubscribe();
+            if (error) reject(error); else resolve();
+          };
+          const timeout = setTimeout(() => done(new Error('Terminal nije otvoren u folderu ispita.')), 8000);
+          const unsubscribe = app.api.onTerminalEvent(({ data }) => {
+            output += data || '';
+            if (output.includes(view.work.directory) && output.includes('RCODE_EXAM_PTY_OK')) done();
+          });
+          const command = info.platform === 'win32'
+            ? "(Get-Location).Path; Write-Output ('RCODE' + '_EXAM_PTY_OK')"
+            : "pwd; printf 'RCODE%s\n' '_EXAM_PTY_OK'";
+          app.api.writeTerminal(command + '\r').catch(done);
+        });
         const doc = app.documents.active;
         doc.model.setValue('class Main { /* izmena pred istek */ }');
         await view.run(() => view.sync(false));
-        if (!view.syncLabel.textContent.includes('Radna kopija sačuvana na GitHub-u')) throw new Error('Radna kopija nije potvrđena.');
+        if (!view.syncLabel.textContent.includes('Serverska kopija potvrđena')) throw new Error('Radna kopija nije potvrđena.');
+        if (app.vim.enabled) throw new Error('Vim mora biti isključen na početku ispita.');
         doc.model.setValue('class Main { /* konačna izmena */ }');
-        await VK.commands.execute('file.new');
-        const extra = app.documents.active;
-        extra.model.setValue('class NoviProgram { /* novi fajl */ }');
+        const project = view.work.directory;
+        const newPath = await app.api.createJava(project, doc.path, 'rs.ispit.Proba', false);
+        const extra = await app.documents.open(newPath);
+        extra.model.setValue('package rs.ispit; public class Proba { /* novi fajl */ }');
+        const matches = await app.api.searchProject(project, 'Proba', false);
+        if (matches.hits[0]?.path !== newPath) throw new Error('Pretraga nije pronašla novi fajl.');
         app.documents.activate(doc);
         const id = view.work.rad.id;
         view.work.krajTerminaMono = performance.now() - 1;
         view.tick();
         for (let attempt = 0; view.work && attempt < 200; attempt++) await new Promise((resolve) => setTimeout(resolve, 25));
         const rad = await view.get('/rad/' + id);
-        if (rad.status !== 'PREDAT' || view.work || !view.timer.hidden || !view.isReadOnly(doc.path)) {
+        if (rad.status !== 'PREDAT' || !rad.revizijaPredaje || view.work || !view.timer.hidden || !view.isReadOnly(doc.path)) {
           throw new Error('Istek nije zaključio rad i zaustavio tajmer.');
         }
+        if (app.terminal.running) throw new Error('Ispitni terminal je ostao otvoren nakon predaje.');
         if (!(await app.api.readFile(doc.path)).includes('konačna izmena')) throw new Error('Poslednja izmena nije sačuvana.');
         const archive = await app.api.examReview(id);
         if (!(await app.api.readFile(VK.joinPath(archive, doc.name))).includes('konačna izmena')) {
           throw new Error('Poslednja izmena nije stigla do predaje.');
         }
-        if (!(await app.api.readFile(VK.joinPath(archive, extra.name))).includes('novi fajl')) {
+        if (!(await app.api.readFile(VK.joinPath(archive, 'rs/ispit/' + extra.name))).includes('novi fajl')) {
           throw new Error('Novi fajl nije stigao do predaje.');
         }
         const blocked = await app.api.runProgram(doc.path).then(() => false, (error) => /samo dok je ispit u toku/.test(error.message));

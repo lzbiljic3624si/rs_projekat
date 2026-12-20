@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
 import java.util.zip.ZipInputStream;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -83,6 +84,25 @@ class GitHubServiceTest {
                 () -> new GitHubService("", "").head("owner/repo")).getStatus());
         assertEquals(400, assertThrows(GitHubException.class, () -> service.head("other/repo")).getStatus());
         assertTrue(calls.isEmpty());
+    }
+
+    @Test
+    void simultaneousStudentsShareOneReadOfThePinnedStarter() throws Exception {
+        repo(true);
+        folderAt(HEAD, ROOT, FOLDER, "zadatak");
+        recursive(FOLDER, false, entry("Main.java", "blob", "100644", BLOB, 1));
+        blob(new byte[]{42});
+        try (var executor = Executors.newFixedThreadPool(6)) {
+            var requests = IntStream.range(0, 12).mapToObj(i -> executor.submit(() ->
+                    service.starterArchive("owner/repo", HEAD, "Subject/Group/zadatak"))).toList();
+            byte[] first = requests.getFirst().get();
+            for (var request : requests) assertArrayEquals(first, request.get());
+            try (var zip = new ZipInputStream(new ByteArrayInputStream(first))) {
+                assertEquals("Main.java", zip.getNextEntry().getName());
+                assertArrayEquals(new byte[]{42}, zip.readAllBytes());
+            }
+        }
+        assertEquals(1, calls.stream().filter(call -> call.path.contains("/git/blobs/")).count());
     }
 
     @Test
@@ -435,18 +455,10 @@ class GitHubServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"200,true", "201,false"})
+    @CsvSource({"201,true", "20000,true", "20001,false"})
     void archiveManyEnforcesFileCountAcrossWorks(int count, boolean allowed) throws Exception {
-        repo(true);
-        folderAt(HEAD, ROOT, FOLDER);
-        recursive(FOLDER, false, String.join(",", IntStream.range(0, 100)
-                .mapToObj(i -> entry("a" + i, "blob", "100644", BLOB, 0)).toList()));
-        for (int i = 0; i < 100; i++) blob(new byte[0]);
-        folderAt(NEXT, ROOT, FOLDER, "other");
-        recursive(FOLDER, false, String.join(",", IntStream.range(100, count)
-                .mapToObj(i -> entry("a" + i, "blob", "100644", BLOB, 0)).toList()));
-        for (int i = 100; i < Math.min(count, GitHubFiles.MAX_FILES); i++) blob(new byte[0]);
-        var sources = List.of(archiveSource(1L, HEAD, "student"), archiveSource(2L, NEXT, "other"));
+        var sources = IntStream.iterate(0, i -> i < count, i -> i + GitHubFiles.MAX_FILES)
+                .mapToObj(start -> localSource(start + 1L, Math.min(GitHubFiles.MAX_FILES, count - start), new byte[0])).toList();
 
         if (allowed) {
             try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(service.archiveMany(sources)))) {
@@ -457,23 +469,18 @@ class GitHubServiceTest {
         } else {
             assertEquals(413, assertThrows(GitHubException.class, () -> service.archiveMany(sources)).getStatus());
         }
-        assertEquals(200, calls.stream().filter(c -> c.path.contains("/git/blobs/")).count());
     }
 
     @Test
-    void archiveManyEnforcesTotalBytesAcrossWorksBeforeReadingExcessBlob() {
-        repo(true);
-        folderAt(HEAD, ROOT, FOLDER);
-        recursive(FOLDER, false, String.join(",", IntStream.range(0, 5)
-                .mapToObj(i -> entry("file" + i, "blob", "100644", BLOB, GitHubFiles.MAX_FILE_BYTES)).toList()));
+    void archiveManyEnforcesTotalBytesAcrossWorks() {
         byte[] content = new byte[GitHubFiles.MAX_FILE_BYTES];
-        for (int i = 0; i < 5; i++) blob(content);
-        folderAt(NEXT, ROOT, FOLDER, "other");
-        recursive(FOLDER, false, entry("extra", "blob", "100644", BLOB, 1));
+        var sources = IntStream.rangeClosed(1, 11).mapToObj(i -> localSource(i, 5, content)).toList();
+        assertEquals(413, assertThrows(GitHubException.class, () -> service.archiveMany(sources)).getStatus());
+    }
 
-        assertEquals(413, assertThrows(GitHubException.class, () -> service.archiveMany(List.of(
-                archiveSource(1L, HEAD, "student"), archiveSource(2L, NEXT, "other")))).getStatus());
-        assertEquals(5, calls.stream().filter(c -> c.path.contains("/git/blobs/")).count());
+    private static GitHubService.ArchiveSource localSource(long id, int files, byte[] content) {
+        return new GitHubService.ArchiveSource(id, null, null, "grupa/student-" + id,
+                IntStream.range(0, files).mapToObj(i -> new GitHubService.UploadFile("file" + i, content)).toList());
     }
 
     private static GitHubService.ArchiveSource archiveSource(long id, String commit, String student) {

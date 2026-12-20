@@ -29,6 +29,7 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
+const { stopTree } = require('./process-tree');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
@@ -279,7 +280,7 @@ class JavaToolchain {
    * @param {boolean} [p.emitDependencies=true]  false = ne pravi .class za ostale fajlove (brže, za proveru)
    * @param {AbortSignal} [p.signal]
    */
-  async compile({ file, outDir, emitDependencies = true, signal }) {
+  async compile({ file, outDir, emitDependencies = true, signal, debug = false }) {
     const info = await this.detect();
     if (!info.available) return { available: false, reason: info.reason };
 
@@ -292,6 +293,7 @@ class JavaToolchain {
       '-Xlint:all,-serial,-processing', // sva upozorenja osim dva koja studente samo zbunjuju
       '-Xmaxerrs', '100',
       '-proc:none', // bez annotation processing-a (brže, bez dodatnih upozorenja)
+      ...(debug ? ['-g'] : []),
       `-implicit:${emitDependencies ? 'class' : 'none'}`,
       // Relativne putanje (cwd = koren): Windows prosleđuje argumente Javi u
       // "ANSI" kodnoj strani, pa bi putanja sa č/ć na engleskom Windows-u pukla.
@@ -346,11 +348,12 @@ class JavaToolchain {
    *   {type:'exit', phase, code, signal, durationMs}
    * @returns {number} runId — renderer po njemu odbacuje događaje starih pokretanja
    */
-  run(file, onEvent) {
+  run(file, onEvent, breakpoints = null) {
     this.stop(); // samo jedan program istovremeno
     const runId = ++this.runCounter;
     const controller = new AbortController();
-    const state = { runId, controller, child: null, outDir: null, stopped: false };
+    const debug = Array.isArray(breakpoints);
+    const state = { runId, controller, child: null, outDir: null, stopped: false, debug };
     this.current = state;
     const emit = (event) => {
       try {
@@ -374,7 +377,7 @@ class JavaToolchain {
 
         // --- 1) Kompajliranje -------------------------------------------------
         emit({ type: 'phase', phase: 'compile', command: `javac ${path.basename(file)}` });
-        const compiled = await this.compile({ file, outDir: state.outDir, signal: controller.signal });
+        const compiled = await this.compile({ file, outDir: state.outDir, signal: controller.signal, debug });
         if (state.stopped) {
           // Stop je pritisnut dok je javac radio — i tada javljamo kraj, da UI ne ostane u stanju "radi".
           emit({ type: 'exit', phase: 'compile', code: null, stopped: true });
@@ -401,13 +404,16 @@ class JavaToolchain {
         controller.signal.throwIfAborted();
         const className = detectMainClass(source, path.basename(file, path.extname(file)));
         const fqcn = compiled.packageName ? `${compiled.packageName}.${className}` : className;
-        const args = [...UTF8_JVM_OPTIONS, '-cp', state.outDir, fqcn];
-        emit({ type: 'phase', phase: 'run', command: `java -cp <privremeni folder> ${fqcn}` });
+        const executable = debug ? path.join(path.dirname(info.java), IS_WINDOWS ? 'jdb.exe' : 'jdb') : info.java;
+        const args = debug ? ['-sourcepath', compiled.sourceRoot, '-classpath', state.outDir, fqcn]
+          : [...UTF8_JVM_OPTIONS, '-cp', state.outDir, fqcn];
+        emit({ type: 'phase', phase: 'run', command: `${debug ? 'jdb' : 'java'} -cp <privremeni folder> ${fqcn}` });
 
         const started = Date.now();
-        const child = spawn(info.java, args, {
+        const child = spawn(executable, args, {
           cwd: path.dirname(file), // relativne putanje u programu (new File("ulaz.txt")) važe pored izvornog fajla
           windowsHide: true,
+          detached: debug && !IS_WINDOWS,
           stdio: ['pipe', 'pipe', 'pipe'],
         });
         state.child = child;
@@ -436,7 +442,8 @@ class JavaToolchain {
             truncated = true;
             flush();
             emit({ type: 'notice', level: 'warning', text: 'Program je ispisao previše teksta (beskonačna petlja?) i zaustavljen je.' });
-            child.kill();
+            if (debug) stopTree(child);
+            else child.kill();
             return;
           }
           const last = queue[queue.length - 1];
@@ -444,7 +451,20 @@ class JavaToolchain {
           else queue.push({ stream, text });
           if (!timer) timer = setTimeout(flush, OUTPUT_BATCH_MS);
         };
-        child.stdout.on('data', (t) => push('stdout', t));
+        let debuggerOutput = '';
+        child.stdout.on('data', (text) => {
+          push('stdout', text);
+          if (!debug) return;
+          const lines = (debuggerOutput + text).split(/\r?\n/);
+          debuggerOutput = lines.pop().slice(-4096);
+          for (const line of lines) {
+            const pause = /(?:Breakpoint hit|Step completed):.*?, ([^\s(]+)\(.*?line=(\d+)/.exec(line);
+            if (pause && (pause[1].startsWith(fqcn + '.') || pause[1].startsWith(fqcn + '$'))) {
+              emit({ type: 'debug-paused', file, line: Number(pause[2]) });
+            }
+          }
+        });
+        if (debug) child.stdin.write([...new Set(breakpoints)].map((line) => `stop at ${fqcn}:${line}\n`).join('') + 'run\n');
         child.stderr.on('data', (t) => push('stderr', t));
         child.on('error', (err) => {
           flush();
@@ -484,7 +504,10 @@ class JavaToolchain {
     if (!state) return false;
     state.stopped = true;
     state.controller.abort();
-    if (state.child && state.child.exitCode === null) state.child.kill();
+    if (state.child && state.child.exitCode === null) {
+      if (state.debug) stopTree(state.child);
+      else state.child.kill();
+    }
     return true;
   }
 

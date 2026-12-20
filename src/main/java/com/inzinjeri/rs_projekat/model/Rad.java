@@ -38,6 +38,8 @@ public class Rad {
     private String githubCommit;
     @Column(length = 64)
     private String izvorniCommit;
+    @Column(length = 36)
+    private String revizijaPredaje;
     private Double poeni;
 
     @Enumerated(EnumType.STRING)

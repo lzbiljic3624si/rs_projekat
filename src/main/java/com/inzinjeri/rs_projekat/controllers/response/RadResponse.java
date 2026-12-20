@@ -17,4 +17,5 @@ public class RadResponse {
     private LocalDateTime vremePredaje;
     private String githubCommit;
     private String izvorniCommit;
+    private String revizijaPredaje;
 }

@@ -1,0 +1,112 @@
+RCode — proba ispita u računarskoj učionici
+
+Priprema
+
+1. Na probnom serveru podići Spring Boot, MySQL i monitoring. Proveriti
+   privatni GitHub repozitorijum roka i pristup nastavnika i studenata.
+   Ako se šema vodi ručno, pre novog servera dodati nullable kolonu
+   rad.revizija_predaje VARCHAR(36). Sa DDL_AUTO=update Hibernate ažurira
+   šemu. Sačuvati rezervnu kopiju baze pre promene.
+2. U laboratoriji upotrebiti isti RCode i JDK na svim računarima. Proveriti
+   npm run smoke iz foldera IDE i potpis, definiciju i formatiranje u
+   projektu sa instaliranim JDT LS-om. Za automatizovan demo tok pokrenuti
+   npm run demo:student -- --smoke. Demo koristi odvojeni profil i lokalni
+   demo server.
+3. Pripremiti stvarni zadatak iz prethodnog roka kao probni zadatak. Za
+   Maven/Gradle zadatak na svakoj instalaciji unapred pokrenuti build i
+   testove da wrapper i zavisnosti budu u lokalnom kešu. Za Maven Run
+   uključiti exec-maven-plugin u pom.xml, a za Gradle Run postaviti
+   application plugin i mainClass. RCode koristi offline opciju za Maven
+   i Gradle u aktivnom ispitu. Automatski JDT LS uvoz Maven/Gradle modela
+   u ispitnim i pregledanim kopijama ostaje isključen.
+4. U probnom terminu proveriti podatke za prijavu i dozvole laboratorijskih
+   računa. Primena pravila za terminal, internet i druge aplikacije ide
+   kroz konfiguraciju fakultetskih računara i nadzor termina.
+
+Tok
+
+1. Nastavnik objavljuje zadatak i proverava spisak u monitoringu. Studenti
+   se prijavljuju i započinju rad u isto vreme kao u stvarnom terminu.
+2. Na nekoliko računara otvoriti klasu, dodati paket i klasu, pronaći tekst
+   u više fajlova, preimenovati metodu i pokrenuti program i testove.
+   Proveriti srpsku tastaturu, posebno AltGr kombinacije za zagrade i @.
+3. Sa isključenom mrežom izmeniti kod i proveriti poruku da je rad sačuvan
+   lokalno. Na jednom računaru, posle lokalnog čuvanja, zatvoriti i ponovo
+   otvoriti RCode. Vratiti mrežu, nastaviti rad i proveriti da ista izmena
+   stigne na server. Evidentirati vreme poslednje serverske potvrde.
+4. Na probnom serveru privremeno onemogućiti GitHub izlaz posle preuzimanja
+   zadatka. Potvrditi predaje kod nekoliko studenata i preuzeti ih iz IDE-a
+   pre vraćanja GitHub veze. Posle vraćanja veze proveriti da GitHub dobija
+   identičan sadržaj i da se revizija i vreme predaje ne menjaju.
+5. Neki studenti predaju ručno, neki čekaju istek, a jedan računar gubi
+   mrežu pred istek. Ponoviti predaju posle izgubljenog odgovora. Sa
+   nastavničkog naloga proveriti tačan fajl, sadržaj i reviziju svakog rada.
+   Ako klijent ostane van mreže do isteka perioda za prenos, server
+   zaključuje poslednju primljenu kopiju. Evidentirati eventualni lokalni
+   rad koji se razlikuje od servera bez prepisivanja originalne predaje.
+6. Preuzeti rešenja za termin, proveriti komentar uz red i probno
+   ocenjivanje. Zajednički ZIP podržava 20.000 fajlova i 100 MiB izvornog
+   sadržaja. Za veće izvoze suziti filter po terminu, učionici ili grupi.
+
+Kriterijum za upotrebu
+
+Ponoviti probu sa planiranim brojem istovremenih studenata. Za svaku
+potvrđenu predaju nastavnik mora da otvori i izveze istu verziju. Zabeležiti
+trajanje preuzimanja i predaje, broj grešaka i broj radova kod kojih je
+trebalo vratiti lokalnu kopiju. Proba nije završena dok se svako neslaganje
+ne objasni i plan oporavka ne prođe sa dežurnim nastavnikom.
+
+Komande za probu
+
+Ctrl+B ide na deklaraciju kad je Vim isključen. Dvostruki Shift ili
+Ctrl+Shift+O otvara fajl ili klasu. Ctrl+Shift+F traži tekst u projektu.
+Alt+Enter prikazuje dostupne brze ispravke. Shift+F6 preimenuje simbol
+kada sve izmene mogu da se primene na postojeće Java fajlove.
+Shift+F10 pokreće program. Meni Pokreni sadrži build i testove.
+Klik pored broja reda postavlja tačku prekida u običnom Java projektu.
+Shift+F9 pokreće debugger za otvorenu glavnu klasu. F7 ulazi u poziv,
+F8 prelazi preko poziva, F9 nastavlja. Lokalne promenljive i stek poziva
+dostupni su u meniju Debugger i ispisuju se u panelu Izlaz.
+
+Testiranje predatih radova
+
+Na nastavničkom računaru pripremiti Docker Engine 28 ili noviji, ili Docker
+Desktop u režimu Linux kontejnera. RCode koristi lokalni Docker servis.
+Iz foldera IDE, na nalogu koji ima pristup Docker-u, jednom izvršiti:
+
+    docker build -t rcode-review:1 review-runtime
+
+Slika sadrži Node 24, npm, Python 3, JDK 17, Maven, git i C/C++ alate.
+Za predmet koji traži drugi runtime ili sistemske pakete pripremiti
+nastavničku sliku unapred pod istom oznakom. Ostaviti /workspace,
+korisnika 1000 i skriptu /opt/rcode/network.js dostupne u slici.
+
+Profesor otvara predati rad pa bira Pokreni u testnoj kopiji. U
+terminalu je radni direktorijum /workspace. Može ručno da koristi,
+na primer, npm install, npm test i npm start. Kad aplikacija krene,
+u polje Port aplikacije uneti port iz terminala i kliknuti Otvori
+aplikaciju. Ako frontend koristi poseban API, iz projekta podesiti
+dev proxy tako da browser koristi isti port kao frontend.
+
+Terminal ima pristup lokalnoj kopiji u kontejneru. Registre paketa
+koristi preko ograničenog HTTPS proxy-ja. Privatni registri, zavisnosti
+sa proizvoljnih sajtova, CDN adrese u browseru i pristup fakultetskoj
+mreži su blokirani. Posebne zavisnosti i alatne lance pripremiti u
+nastavničkoj slici. Docker radi sa ograničenjem memorije, CPU-a i
+broja procesa. Rad u terminalu ne koristi GitHub token aplikacije.
+
+Izlazak iz terminala, zatvaranje kopije, promena pregleda, odjava i
+izlazak iz RCode-a gase sesiju i brišu kopiju. Sledeće pokretanje
+opet uzima sadržaj potvrđene predaje. Ako se RCode nasilno prekine,
+kontejneri se gase najkasnije posle četiri sata. Posle takvog prekida
+administrator može proveriti Docker resurse sa prefiksom rcode-review-.
+
+Pre termina proveriti sve na jednom probnom predatom projektu.
+Iz foldera IDE pokrenuti integracioni test uz instaliran Docker:
+
+    $env:RCODE_TEST_REVIEW_DOCKER = '1'
+    node --test test/review-sandbox.test.js
+
+Zatim u RCode-u otvoriti isti rad, pokrenuti ga i zatvoriti pregled.
+Uporediti sadržaj ponovo otvorenog rada sa potvrđenom predajom i proveriti
+da se u `docker ps` više ne prikazuju kontejneri te sesije.

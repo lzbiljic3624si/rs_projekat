@@ -27,10 +27,12 @@
 
 const path = require('node:path');
 const { realpathSync } = require('node:fs');
-const { pathToFileURL } = require('node:url');
+const { fileURLToPath, pathToFileURL } = require('node:url');
 const { initialIdentity } = require('./exam-platform');
-const { SOURCE_EXTENSIONS } = require('./run-target');
+const { SOURCE_EXTENSIONS, resolveTarget } = require('./run-target');
 const { fileFromUri } = require('./project-language-servers');
+const fs = require('node:fs/promises');
+const { detectPackage, findSourceRoot } = require('./java-toolchain');
 
 /**
  * Da li poruka dolazi iz NAŠE stranice? Aplikacija učitava samo lokalni
@@ -54,13 +56,30 @@ function isTrustedSender(event) {
  * @param {(enabled: boolean) => void} deps.onVimStateChanged
  */
 function registerIpcHandlers(deps) {
-  const { ipcMain, dialog, getWindow, workspace, toolchain, programs, exam, terminal, javaLanguage, projectLanguages, rendererFile,
+  const { ipcMain, dialog, getWindow, workspace, toolchain, programs, exam, terminal, reviewSandbox, javaLanguage, projectLanguages, rendererFile,
     appInfo, onDirtyChanged, onVimStateChanged } = deps;
   // Poslednji folder iz dijaloga. Od Electron 43 dijalog bez defaultPath otvara
   // "Downloads", pa sami pamtimo gde je korisnik bio.
   let lastDirectory = appInfo.examplesDir;
   let terminalDirectory;
+  let stoppingTerminal;
+  let examDeadline;
   let activeRun;
+
+  function stopTerminal() {
+    if (stoppingTerminal || !terminalDirectory) return stoppingTerminal;
+    terminalDirectory = null;
+    stoppingTerminal = Promise.resolve(terminal.dispose()).finally(() => {
+      stoppingTerminal = null;
+      const contents = getWindow()?.webContents;
+      if (contents && !contents.isDestroyed()) contents.send('terminal:event', { exitCode: 0 });
+    });
+    return stoppingTerminal;
+  }
+  function stopExamProcesses(work) {
+    if (activeRun && exam.contains(work.directory, activeRun.file)) activeRun.runner.stop();
+    if (stoppingTerminal || (terminalDirectory && exam.contains(work.directory, terminalDirectory))) return stopTerminal();
+  }
 
   const assertRun = (file) => exam.assertCanRun(workspace.assertAllowed(file));
   const assertProjectFile = (file) => {
@@ -142,6 +161,44 @@ function registerIpcHandlers(deps) {
     return Boolean(contents && event.sender === contents && event.senderFrame === contents.mainFrame &&
       event.senderFrame?.url === pathToFileURL(rendererFile).href);
   };
+  const projectRoot = (root) => {
+    const directory = workspace.assertAllowed(root);
+    if (!workspace.roots.has(directory) || path.relative(directory, realpathSync(directory))) {
+      throw new Error('Prvo otvorite običan folder projekta.');
+    }
+    return directory;
+  };
+  handle('project:search', (root, query, inContents, documents = []) => {
+    const directory = projectRoot(root);
+    if (!Array.isArray(documents) || documents.length > 200) throw new Error('Previše otvorenih fajlova.');
+    let characters = 0;
+    const buffers = new Map(documents.map(({ file, text }) => {
+      const absolute = workspace.assertAllowed(file);
+      if (!exam.contains(directory, absolute) || typeof text !== 'string' || (characters += text.length) > 10_000_000) {
+        throw new Error('Neispravni dokumenti projekta.');
+      }
+      return [absolute, text];
+    }));
+    return workspace.search(directory, query, inContents === true, buffers);
+  }, terminalSender);
+  handle('project:create-java', async (root, file, qualifiedName, isPackage) => {
+    const directory = projectRoot(root);
+    exam.assertCanWrite(exam.assertCanRun(directory));
+    let source = directory;
+    for (const relative of ['src/main/java', 'src']) {
+      const candidate = path.join(directory, relative);
+      if ((await fs.lstat(candidate).catch(() => null))?.isDirectory() && !path.relative(candidate, realpathSync(candidate))) {
+        source = candidate;
+        break;
+      }
+    }
+    if (typeof file === 'string' && /\.java$/i.test(file) && exam.contains(directory, file) && !path.relative(file, realpathSync(file))) {
+      const inferred = findSourceRoot(file, detectPackage(await workspace.readTextFile(file)));
+      if (exam.contains(directory, inferred)) source = inferred;
+    }
+    exam.assertCanWrite(exam.assertCanRun(source));
+    return workspace.createJava(source, qualifiedName, isPackage === true);
+  }, terminalSender);
   handle('language:reset', () => projectLanguages.dispose(), terminalSender);
   handle('language:project', async (root, file, documents, method, position) => {
     const directory = workspace.assertAllowed(root);
@@ -179,10 +236,15 @@ function registerIpcHandlers(deps) {
       try { return Boolean(withinProject(fileFromUri(item.uri || item.targetUri))); } catch { return false; }
     });
   }, terminalSender);
-  handle('terminal:start', (cwd, cols, rows) => {
+  handle('terminal:start', async (cwd, cols, rows) => {
+    if (reviewSandbox.current) throw new Error('Prvo zatvorite testnu kopiju.');
     const contents = getWindow().webContents;
-    const directory = exam.assertCanRun(workspace.assertAllowed(cwd ?? appInfo.examplesDir));
+    const directory = exam.assertCanRun(workspace.assertAllowed(exam.active?.directory ?? cwd ?? appInfo.examplesDir));
+    if (terminalDirectory && terminalDirectory !== directory) await stopTerminal();
+    else if (stoppingTerminal) await stoppingTerminal;
+    exam.assertCanRun(directory);
     terminal.start(directory, cols, rows, (message) => {
+      if (message.exitCode !== undefined && terminalDirectory === directory) terminalDirectory = null;
       if (!contents.isDestroyed()) contents.send('terminal:event', message);
     });
     terminalDirectory = directory;
@@ -192,26 +254,66 @@ function registerIpcHandlers(deps) {
     terminal.write(data);
   }, terminalSender);
   handle('terminal:resize', (cols, rows) => terminal.resize(cols, rows), terminalSender);
+  handle('review:start', async (directory, cols, rows) => {
+    if (reviewSandbox.current?.stopping) await reviewSandbox.current.stopping;
+    const snapshot = exam.snapshotForTest(directory);
+    const contents = getWindow().webContents;
+    await reviewSandbox.start(snapshot, cols, rows, (message) => {
+      if (!contents.isDestroyed()) contents.send('review:terminal-event', { ...message, directory });
+    });
+    terminal.dispose();
+    terminalDirectory = null;
+  }, terminalSender);
+  handle('review:write', (directory, data) => {
+    exam.snapshotForTest(directory);
+    if (reviewSandbox.current?.ready && reviewSandbox.current.directory === directory) reviewSandbox.terminal.write(data);
+  }, terminalSender);
+  handle('review:resize', (directory, cols, rows) => {
+    exam.snapshotForTest(directory);
+    if (reviewSandbox.current?.ready && reviewSandbox.current.directory === directory) reviewSandbox.terminal.resize(cols, rows);
+  }, terminalSender);
+  handle('review:preview', (directory, port) => {
+    exam.snapshotForTest(directory);
+    return reviewSandbox.preview(directory, port);
+  }, terminalSender);
+  handle('review:stop', () => {
+    exam.verifyRole('PROFESOR');
+    return reviewSandbox.stop();
+  }, terminalSender);
 
   handle('exam:identity', initialIdentity);
-  handle('exam:login', (email, password) => exam.login(email, password));
-  handle('exam:windows-demo-login', () => exam.loginWindowsDemo());
-  handle('exam:logout', () => exam.logout());
+  handle('exam:login', async (email, password, resume) => {
+    await reviewSandbox.stop();
+    return exam.login(email, password, resume === true);
+  });
+  handle('exam:windows-demo-login', async () => {
+    await reviewSandbox.stop();
+    return exam.loginWindowsDemo();
+  });
+  handle('exam:logout', async () => {
+    await reviewSandbox.stop();
+    const work = exam.active;
+    exam.logout();
+    clearTimeout(examDeadline);
+    if (work) await stopExamProcesses(work);
+  });
   handle('exam:request', (method, route, body) => exam.request(method, route, body));
   handle('exam:prepare', async (zadatakId, serverCopy) => {
+    const previous = exam.active;
     const project = await exam.prepare(zadatakId, serverCopy === true);
+    const work = exam.active;
+    clearTimeout(examDeadline);
+    examDeadline = setTimeout(() => {
+      if (exam.active === work) stopExamProcesses(work);
+    }, Math.max(0, Math.ceil(work.deadline - performance.now())));
+    examDeadline.unref();
+    if (previous && previous !== work) await stopExamProcesses(previous);
+    if (terminalDirectory && terminalDirectory !== project.directory) await stopTerminal();
     lastDirectory = project.directory;
     return project;
   });
-  handle('exam:sync', (final, poIsteku) => {
-    if (final === true && activeRun && exam.active && exam.contains(exam.active.directory, activeRun.file)) {
-      activeRun.runner.stop();
-    }
-    if (final === true && terminalDirectory && exam.active && exam.contains(exam.active.directory, terminalDirectory)) {
-      terminal.dispose();
-      terminalDirectory = null;
-      getWindow()?.webContents.send('terminal:event', { exitCode: 0 });
-    }
+  handle('exam:sync', async (final, poIsteku) => {
+    if (final === true && exam.active) await stopExamProcesses(exam.active);
     return exam.sync(final === true, poIsteku === true);
   });
   handle('exam:new-source', () => exam.newSource());
@@ -225,7 +327,14 @@ function registerIpcHandlers(deps) {
     if (result.canceled || !result.filePaths.length) return null;
     return exam.publish(naziv, grupaId, result.filePaths[0]);
   });
-  handle('exam:review', (itemId, task) => exam.review(itemId, task === true));
+  handle('exam:review', async (itemId, task) => {
+    await reviewSandbox.stop();
+    return exam.review(itemId, task === true);
+  });
+  handle('exam:close-review', async (directory) => {
+    if (reviewSandbox.current?.directory === directory) await reviewSandbox.stop();
+    exam.closeReview(directory);
+  }, terminalSender);
   handle('exam:download', async (predmetId, filters) => {
     exam.verifyRole('PROFESOR');
     const result = await dialog.showSaveDialog(getWindow(), {
@@ -243,7 +352,7 @@ function registerIpcHandlers(deps) {
 
   handle('java:check', (file) => toolchain.check(exam.assertCanRun(workspace.assertAllowed(file))));
 
-  handle('java:language', async (root, documents, file, method, position) => {
+  handle('java:language', async (root, documents, file, method, position, options) => {
     const directory = workspace.assertAllowed(root);
     if (!workspace.roots.has(directory)) throw new Error('Prvo otvorite folder Java projekta.');
     const importBuilds = !['ispiti', 'pregledi'].some((name) => exam.contains(path.join(exam.dataPath(), name), directory));
@@ -258,44 +367,59 @@ function registerIpcHandlers(deps) {
       return javaLanguage.classFile(directory, file);
     }
     const target = workspace.assertAllowed(file);
-    if (!exam.contains(directory, target) || path.extname(target).toLowerCase() !== '.java') {
+    const inJavaProject = (location) => exam.contains(directory, location) && path.extname(location).toLowerCase() === '.java' &&
+      !path.relative(location, realpathSync(location));
+    if (!inJavaProject(target)) {
       throw new Error('Java fajl mora biti u otvorenom projektu.');
     }
     if (!Array.isArray(documents) || documents.length > 200 ||
-        (method !== 'documentSymbol' && (!Number.isSafeInteger(position?.line) || position.line < 0 ||
+        (!['documentSymbol', 'formatting', 'sync'].includes(method) && (!Number.isSafeInteger(position?.line) || position.line < 0 ||
           !Number.isSafeInteger(position?.character) || position.character < 0))) {
       throw new Error('Neispravan zahtev Java analize.');
     }
     let chars = 0;
     const snapshots = documents.map((doc) => {
       const file = workspace.assertAllowed(doc?.file);
-      if (!exam.contains(directory, file) || path.extname(file).toLowerCase() !== '.java' ||
+      if (!inJavaProject(file) ||
           typeof doc.text !== 'string' || (chars += doc.text.length) > 10_000_000) {
         throw new Error('Neispravni Java dokumenti.');
       }
       return { file, text: doc.text };
     });
-    return javaLanguage.feature(directory, importBuilds, snapshots, target, method, position);
+    let settings;
+    if (method === 'formatting') {
+      settings = { tabSize: Number.isInteger(options?.tabSize) && options.tabSize > 0 && options.tabSize < 17
+        ? options.tabSize : 4, insertSpaces: options?.insertSpaces !== false };
+    }
+    if (method === 'rename') {
+      if (typeof options?.newName !== 'string' || options.newName.length > 200 ||
+          !/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(options.newName)) throw new Error('Neispravno Java ime.');
+      settings = { newName: options.newName };
+    }
+    const validateEdit = (edit) => {
+      const sources = edit?.documentChanges ? edit.documentChanges.filter((item) => item.textDocument)
+        .map((item) => item.textDocument.uri) : Object.keys(edit?.changes || {});
+      return sources.every((uri) => {
+        try { return inJavaProject(fileURLToPath(uri)); } catch { return false; }
+      });
+    };
+    try {
+      const result = await javaLanguage.feature(directory, importBuilds, snapshots, target, method, position, settings);
+      if (method === 'rename' && !validateEdit(result)) throw new Error('Izmena obuhvata fajl van otvorenog Java projekta.');
+      if (method === 'quickFix') return (result ?? []).filter((action) => validateEdit(action.edit));
+      return result;
+    } catch (error) {
+      if (error.message === 'Java projekat je promenjen.') return null;
+      throw error;
+    }
   }, terminalSender);
 
-  const startRun = (file, javaOnly = false) => {
-    activeRun?.runner.stop();
-    const target = assertRun(file);
+  const startRun = (file, javaOnly = false, mode = 'run', breakpoints = []) => {
+    const target = assertProjectFile(workspace.assertAllowed(file));
     const java = path.extname(target).toLowerCase() === '.java';
     if (javaOnly && !java) throw new Error('Otvorite Java fajl.');
-    if (!java) assertProjectFile(target);
-
-    const runner = java ? toolchain : programs;
-    const current = { runner, file: target };
-    activeRun = current;
-    const emit = (event) => {
-      if (event.type === 'exit' && activeRun === current) activeRun = null;
-      const win = getWindow();
-      if (win && !win.isDestroyed()) win.webContents.send('java:run-event', event);
-    };
-    if (java) return toolchain.run(target, emit);
-
-    return programs.run(target, {
+    if (!['run', 'test', 'build', 'debug'].includes(mode) || (mode !== 'run' && !java)) throw new Error('Otvorite Java fajl.');
+    const access = {
       canInspect: (directory) => {
         if (!workspace.isAllowed(directory)) return false;
         try {
@@ -313,10 +437,28 @@ function registerIpcHandlers(deps) {
         }
         assertProjectFile(location);
       },
-    }, emit);
+    };
+    const resolved = java && !javaOnly ? resolveTarget(target, access, mode === 'debug' ? 'run' : mode) : null;
+    const plainJava = java && (!resolved || resolved.kind === 'java');
+    if (mode === 'debug' && !plainJava) throw new Error('Ova sesija debuggera zahteva običan Java projekat.');
+    if (mode === 'debug' && (!Array.isArray(breakpoints) || breakpoints.length > 100 ||
+        breakpoints.some((line) => !Number.isSafeInteger(line) || line < 1))) throw new Error('Neispravne tačke prekida.');
+
+    activeRun?.runner.stop();
+    const runner = plainJava ? toolchain : programs;
+    const current = { runner, file: target };
+    activeRun = current;
+    const emit = (event) => {
+      if (event.type === 'exit' && activeRun === current) activeRun = null;
+      const win = getWindow();
+      if (win && !win.isDestroyed()) win.webContents.send('java:run-event', event);
+    };
+    if (plainJava) return toolchain.run(target, emit, mode === 'debug' ? breakpoints : null);
+    if (resolved) resolved.offline = Boolean(exam.active && exam.contains(exam.active.directory, target));
+    return programs.run(target, access, emit, resolved);
   };
   handle('java:run', (file) => startRun(file, true));
-  handle('program:run', (file) => startRun(file), terminalSender);
+  handle('program:run', (file, mode, breakpoints) => startRun(file, false, mode, breakpoints), terminalSender);
 
   on('java:stop', () => activeRun?.runner.stop());
   on('java:stdin', (text) => {

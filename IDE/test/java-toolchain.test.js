@@ -32,12 +32,16 @@ function makeProject(files) {
 }
 
 /** Pokreće program i skuplja sve događaje dok ne stigne 'exit'. */
-function runAndCollect(file, { stdin, onStart, timeoutMs = 30_000 } = {}) {
+function runAndCollect(file, { stdin, onStart, onPause, breakpoints, timeoutMs = 30_000 } = {}) {
   return new Promise((resolve, reject) => {
     const events = [];
-    const timer = setTimeout(() => reject(new Error('Program se nije završio na vreme')), timeoutMs);
+    const timer = setTimeout(() => {
+      toolchain.stop();
+      reject(new Error('Program se nije završio na vreme'));
+    }, timeoutMs);
     toolchain.run(file, (event) => {
       events.push(event);
+      if (event.type === 'debug-paused') onPause?.(event);
       if (event.type === 'phase' && event.phase === 'run') {
         if (stdin) setTimeout(() => toolchain.writeStdin(stdin), 300);
         if (onStart) onStart();
@@ -53,7 +57,7 @@ function runAndCollect(file, { stdin, onStart, timeoutMs = 30_000 } = {}) {
           }, { stdout: '', stderr: '' });
         resolve({ events, exit: event, ...output });
       }
-    });
+    }, breakpoints);
   });
 }
 
@@ -93,6 +97,17 @@ test('detect: nepostojeći JAVA_HOME i prazan PATH -> jasna poruka', async () =>
   const info = await tc.detect();
   assert.equal(info.available, false);
   assert.match(info.reason, /JAVA_HOME/);
+});
+
+test('jdb zaustavlja program na tački prekida i prikazuje lokalne promenljive', async (t) => {
+  if (!(await requireJdk(t))) return;
+  const dir = makeProject({ 'Main.java': 'public class Main {\npublic static void main(String[] args) {\nint broj = 42;\nSystem.out.println(broj);\n}\n}\n' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { stdout, events } = await runAndCollect(path.join(dir, 'Main.java'), {
+    breakpoints: [4], onPause: () => toolchain.writeStdin('locals\ncont\n'),
+  });
+  assert.ok(events.some((event) => event.type === 'debug-paused' && event.line === 4), stdout);
+  assert.match(stdout, /broj\s*=\s*42/);
 });
 
 // ---------------------------------------------------------------------------

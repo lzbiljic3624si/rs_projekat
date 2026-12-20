@@ -59,7 +59,7 @@ public class RadnaKopijaService {
         }
         return new Projekat(POCETNA_REVIZIJA, rad.getGithubCommit() != null
                 ? github.archive(rad.getGithubRepo(), rad.getGithubCommit(), rad.getGithubFolder())
-                : github.archive(zadatak.getGithubRepo(), rad.getIzvorniCommit(), zadatak.getGithubFolder()));
+                : github.starterArchive(zadatak.getGithubRepo(), rad.getIzvorniCommit(), zadatak.getGithubFolder()));
     }
 
     @Transactional
@@ -68,32 +68,22 @@ public class RadnaKopijaService {
         Rad rad = radovi.findByIdZaIzmenu(id).orElseThrow(() -> new ResourceNotFoundException("Rad ne postoji"));
         proveriStudenta(rad, auth);
         VremeTermina.proveriUToku(rad.getZadatak().getGrupa().getTermin(), LocalDateTime.now(clock));
-        RadnaKopija kopija = kopije.findById(id).orElse(null);
-        var upload = GitHubFiles.upload(files, paths);
-        byte[] arhiva = zip(upload);
-        boolean ista = kopija != null && Arrays.equals(arhiva, kopija.getArhiva());
-        if (ista && rad.getGithubCommit() != null) {
-            return kopija.getRevizija();
-        }
+        return sacuvajVerziju(rad, ocekivana, GitHubFiles.upload(files, paths));
+    }
+
+    String sacuvajVerziju(Rad rad, String ocekivana, List<GitHubService.UploadFile> files) {
+        RadnaKopija kopija = kopije.findById(rad.getId()).orElse(null);
+        byte[] arhiva = zip(files);
+        if (kopija != null && Arrays.equals(arhiva, kopija.getArhiva())) return kopija.getRevizija();
         proveriReviziju(kopija, ocekivana);
-        String revizija = ista ? kopija.getRevizija() : UUID.randomUUID().toString();
-        if (!ista) {
-            if (kopija == null) {
-                kopije.save(new RadnaKopija(rad, revizija, arhiva));
-            } else {
-                kopija.azuriraj(revizija, arhiva);
-            }
-            // Odbij upis koji baza ne može da sačuva pre promene grane na GitHub-u.
-            kopije.flush();
-        }
-        rad.setGithubCommit(github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), upload, rad.getGithubCommit()));
+        String revizija = UUID.randomUUID().toString();
+        if (kopija == null) kopije.save(new RadnaKopija(rad, revizija, arhiva));
+        else kopija.azuriraj(revizija, arhiva);
         return revizija;
     }
 
-    void proveriRevizijuPredaje(Long id, String ocekivana) {
-        if (ocekivana != null) {
-            proveriReviziju(kopije.findById(id).orElse(null), ocekivana);
-        }
+    Optional<Projekat> sacuvaniProjekat(Long id) {
+        return kopije.findById(id).map(kopija -> new Projekat(kopija.getRevizija(), kopija.getArhiva()));
     }
 
     void obrisi(Long id) {
@@ -101,18 +91,20 @@ public class RadnaKopijaService {
     }
 
     Optional<List<GitHubService.UploadFile>> sacuvaniFajlovi(Long id) {
-        return kopije.findById(id).map(kopija -> {
-            List<GitHubService.UploadFile> files = new ArrayList<>();
-            // Arhive u bazi nastaju isključivo kroz validirani upload ovog servisa.
-            try (var zip = new ZipInputStream(new ByteArrayInputStream(kopija.getArhiva()))) {
-                for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
-                    files.add(new GitHubService.UploadFile(entry.getName(), zip.readAllBytes()));
-                }
-            } catch (IOException e) {
-                throw new UncheckedIOException(e);
+        return sacuvaniProjekat(id).map(kopija -> fajlovi(kopija.arhiva()));
+    }
+
+    static List<GitHubService.UploadFile> fajlovi(byte[] arhiva) {
+        List<GitHubService.UploadFile> files = new ArrayList<>();
+        // Arhive u bazi nastaju isključivo kroz validirani upload.
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(arhiva))) {
+            for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
+                files.add(new GitHubService.UploadFile(entry.getName(), zip.readAllBytes()));
             }
-            return files;
-        });
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        return files;
     }
 
     private static void proveriStudenta(Rad rad, Authentication auth) {
@@ -130,7 +122,7 @@ public class RadnaKopijaService {
         }
     }
 
-    private static byte[] zip(List<GitHubService.UploadFile> files) {
+    static byte[] zip(List<GitHubService.UploadFile> files) {
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
             for (var file : files.stream().sorted(Comparator.comparing(GitHubService.UploadFile::path)).toList()) {

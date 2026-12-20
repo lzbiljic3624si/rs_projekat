@@ -14,12 +14,13 @@
   const VK = (window.RCode = window.RCode || {});
 
   VK.RunController = class RunController extends VK.Emitter {
-    constructor({ api, documents, panel, lint }) {
+    constructor({ api, documents, panel, lint, explorer }) {
       super();
       this.api = api;
       this.documents = documents;
       this.panel = panel;
       this.lint = lint;
+      this.explorer = explorer;
       this.running = false;
       this.runId = null;
       this.runDoc = null;
@@ -38,28 +39,38 @@
       });
     }
 
-    async start() {
+    async start(mode = 'run', breakpoints = []) {
       const doc = this.documents.active;
       if (!doc) return VK.toast('Otvorite izvorni fajl koji želite da pokrenete.', 'warning');
       if (this.saving) return undefined;
       // Kompajlira se fajl SA DISKA, pa ga prvo čuvamo (kao većina IDE-a).
-      if (!doc.path || this.documents.isDirty(doc)) {
-        this.saving = true;
-        try {
+      this.saving = true;
+      try {
+        if (!doc.path) {
           if (!(await this.documents.save(doc))) return undefined;
-        } finally {
-          this.saving = false;
         }
+        const root = this.explorer.root?.path;
+        const inRoot = (file) => Boolean(file && root && VK.samePath(file.slice(0, root.length), root) &&
+          /[\\/]/.test(file[root.length] || ''));
+        const relevant = this.documents.docs.filter((item) => item === doc || (inRoot(doc.path) && inRoot(item.path)));
+        for (const item of relevant) if (this.documents.isDirty(item)) await this.documents.save(item);
+        if (relevant.some((item) => this.documents.isDirty(item))) {
+          return VK.toast('Sačuvajte izmene projekta pre pokretanja.', 'warning');
+        }
+      } finally {
+        this.saving = false;
       }
       this.panel.show('output');
-      this.panel.appendLine(`\n▶ ${doc.name}   ${new Date().toLocaleTimeString('sr-Latn-RS')}`, 'system');
+      const label = { run: doc.name, test: 'Testovi projekta', build: 'Kompajliranje projekta', debug: 'Java debugger · ' + doc.name };
+      this.panel.appendLine(`\n▶ ${label[mode]}   ${new Date().toLocaleTimeString('sr-Latn-RS')}`, 'system');
       this.runDoc = doc;
       this.runId = null;
+      this.mode = mode;
       const pending = [];
       this.pending = pending;
       this._setRunning(true);
       try {
-        const id = await this.api.runProgram(doc.path);
+        const id = await this.api.runProgram(doc.path, mode, breakpoints);
         if (this.pending !== pending) return undefined;
         this.pending = null;
         this.runId = id;
@@ -75,6 +86,11 @@
 
     stop() {
       if (this.running) this.api.stopProgram();
+    }
+
+    debugCommand(command) {
+      if (!this.running || this.mode !== 'debug') return VK.toast('Prvo pokrenite Java debugger.', 'warning');
+      this.sendInput(command);
     }
 
     sendInput(text) {
@@ -123,9 +139,10 @@
           this.runId = null;
           this._setRunning(false);
           if (event.stopped) panel.appendLine('■ Zaustavljeno.', 'system');
-          else if (event.phase === 'run') {
+          else if (event.phase === 'run' || this.mode === 'build') {
             const ok = event.code === 0;
-            panel.appendLine(`■ Program je završen (izlazni kod ${event.code}) za ${VK.formatDuration(event.durationMs || 0)}`, ok ? 'success' : 'warning');
+            const subject = this.mode === 'test' ? 'Testovi' : this.mode === 'build' ? 'Kompajliranje' : 'Izvršavanje';
+            panel.appendLine(`■ ${subject} · izlazni kod ${event.code} · ${VK.formatDuration(event.durationMs || 0)}`, ok ? 'success' : 'warning');
           }
           break;
         }

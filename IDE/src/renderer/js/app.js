@@ -62,11 +62,11 @@
     const lint = new VK.LintManager({ monaco, documents, api, config });
     const vim = new VK.VimController({ editor, MonacoVim, cmdlineNode: VK.$('vim-cmdline'), commands: VK.commands });
     const panel = new VK.PanelView({ monaco, editor, documents, config });
-    const run = new VK.RunController({ api, documents, panel, lint });
     const layout = new VK.Layout();
     const presenter = new VK.Presenter({ editor, config, overlay: VK.$('keys-overlay') });
     const tabs = new VK.TabsView({ container: VK.$('tabs'), documents, commands: VK.commands });
     const explorer = new VK.ExplorerView({ treeContainer: VK.$('explorer-tree'), rootLabel: VK.$('explorer-root-name'), api, documents });
+    const run = new VK.RunController({ api, documents, panel, lint, explorer });
     const statusbar = new VK.StatusBarView({ editor, documents, vim, lint, panel, run, presenter, commands: VK.commands });
 
     // Sve je dostupno i iz DevTools konzole, za eksperimente na času:
@@ -77,14 +77,19 @@
     app.terminal = new VK.TerminalView({ api, panel, explorer });
     VK.app = app;
     app.exam = new VK.ExamView(app);
+    app.debug = VK.javaDebug(app);
 
     // ---- 3) Vim: uključuje se tek kad postoji otvoren fajl (model) --------------------
     let vimWanted = config.vimEnabledByDefault;
+    const vimContext = editor.createContextKey('rcodeVim', vimWanted);
     const applyVim = () => {
       if (vimWanted && !vim.enabled && editor.getModel()) vim.enable();
       if (!vimWanted && vim.enabled) vim.disable();
     };
-    vim.on('enabled-changed', (enabled) => api.setVimState(enabled));
+    vim.on('enabled-changed', (enabled) => {
+      api.setVimState(enabled);
+      vimContext.set(enabled);
+    });
     documents.on('activated', applyVim);
     app.toggleVim = () => {
       vimWanted = !vimWanted;
@@ -92,10 +97,27 @@
       if (vimWanted && !vim.enabled) VK.toast('Vim će se uključiti kad otvorite fajl.');
       editor.focus();
     };
+    app.onExamStart = () => {
+      vimWanted = false;
+      applyVim();
+    };
 
     registerCommands(app);
     registerEditorActions(app);
     wireButtons(app);
+    let lastShift = 0;
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Shift') lastShift = 0;
+    });
+    document.addEventListener('keyup', (event) => {
+      if (event.key !== 'Shift' || event.ctrlKey || event.altKey || event.metaKey ||
+          !editor.hasTextFocus() || document.querySelector('dialog[open]')) return;
+      const now = performance.now();
+      if (lastShift && now - lastShift < 350) {
+        lastShift = 0;
+        VK.commands.execute('file.search');
+      } else lastShift = now;
+    });
     api.onMenuCommand((id) => VK.commands.execute(id));
 
     // ---- 4) Naslov prozora, "Dobrodošli" ekran i stanje nesačuvanih izmena -------------
@@ -151,6 +173,17 @@
       await explorer.refresh();
       app.exam.autosave();
     });
+    reg('file.newClass', 'Nova Java klasa…', () => VK.createJavaSource(app, false));
+    reg('file.newPackage', 'Novi Java paket…', () => VK.createJavaSource(app, true));
+    reg('file.search', 'Otvori fajl ili klasu…', () => VK.projectSearch(app, false));
+    reg('edit.searchProject', 'Pronađi u projektu…', () => VK.projectSearch(app, true));
+    reg('edit.format', 'Formatiraj kod', () => editor.getAction('editor.action.formatDocument')?.run());
+    reg('edit.quickFix', 'Brze ispravke', () => {
+      editor.focus();
+      return editor.getAction('editor.action.quickFix')?.run();
+    });
+    reg('edit.rename', 'Preimenuj Java simbol', () => editor.getAction('editor.action.rename')?.run(),
+      { keybindings: [app.monaco.KeyMod.Shift | app.monaco.KeyCode.F6], precondition: 'editorLangId == java && !editorReadonly' });
     reg('file.open', 'Otvori fajl…', async () => {
       const result = await api.openFileDialog();
       if (result) documents.openWithContent(result.path, result.content);
@@ -240,10 +273,24 @@
       relativeNumbers = !relativeNumbers;
       editor.updateOptions({ lineNumbers: relativeNumbers ? 'relative' : 'on' });
     });
-    reg('view.presenterMode', 'Prezentacijski mod (veliki font + tasteri)', () => presenter.toggle());
+    reg('view.presenterMode', 'Prezentacijski mod (veliki font + tasteri)', () => presenter.toggle(),
+      { keybindings: [app.monaco.KeyCode.F9], precondition: '!rcodeDebugging' });
 
     // --- Pokreni ------------------------------------------------------------------------
     reg('run.start', 'Pokreni program ili projekat', () => run.start());
+    reg('run.test', 'Pokreni testove projekta', () => run.start('test'));
+    reg('run.build', 'Kompajliraj Java projekat', () => run.start('build'));
+    reg('debug.start', 'Pokreni Java debugger', () => app.debug.start());
+    reg('debug.breakpoint', 'Postavi ili ukloni tačku prekida', () => app.debug.toggle(),
+      { keybindings: [app.monaco.KeyMod.CtrlCmd | app.monaco.KeyCode.F8] });
+    reg('debug.continue', 'Nastavi izvršavanje', () => app.debug.command('cont'),
+      { keybindings: [app.monaco.KeyCode.F9], precondition: 'rcodeDebugging' });
+    reg('debug.stepOver', 'Pređi preko poziva', () => app.debug.command('next'),
+      { keybindings: [app.monaco.KeyCode.F8], precondition: 'rcodeDebugging' });
+    reg('debug.stepInto', 'Uđi u poziv', () => app.debug.command('step'),
+      { keybindings: [app.monaco.KeyCode.F7], precondition: 'rcodeDebugging' });
+    reg('debug.locals', 'Prikaži lokalne promenljive', () => app.debug.command('locals'));
+    reg('debug.stack', 'Prikaži stek poziva', () => app.debug.command('where'));
     reg('run.stop', 'Zaustavi program', () => run.stop());
     reg('run.check', 'Proveri kompajlerom (javac)', async () => {
       const doc = documents.active;
@@ -276,7 +323,7 @@
 
   /** Komande postaju i akcije u Monaco paleti (F1) i u meniju desnog klika. */
   function registerEditorActions({ editor }) {
-    const contextMenu = { 'run.start': 1, 'run.check': 2 };
+    const contextMenu = { 'run.start': 1, 'run.check': 2, 'file.newClass': 3, 'file.newPackage': 4 };
     for (const command of VK.commands.list()) {
       if (command.palette === false) continue;
       editor.addAction({
@@ -284,6 +331,8 @@
         label: `RCode: ${command.title}`,
         contextMenuGroupId: contextMenu[command.id] ? 'navigation' : undefined,
         contextMenuOrder: contextMenu[command.id],
+        keybindings: command.keybindings,
+        precondition: command.precondition,
         run: () => VK.commands.execute(command.id),
       });
     }
@@ -298,6 +347,8 @@
     on('act-presenter', 'view.presenterMode');
     on('act-help', 'help.shortcuts');
     on('explorer-new-file', 'file.new');
+    on('explorer-new-class', 'file.newClass');
+    on('explorer-new-package', 'file.newPackage');
     on('explorer-open-folder', 'file.openFolder');
     on('output-run', 'run.start');
     on('output-stop', 'run.stop');

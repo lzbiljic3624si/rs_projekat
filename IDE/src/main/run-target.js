@@ -39,12 +39,11 @@ function webProject(directory, projectFile) {
   return { kind: 'web', framework, script, cwd: directory };
 }
 
-function resolveTarget(file, { canInspect, assertProjectFile }) {
+function resolveTarget(file, { canInspect, assertProjectFile }, mode = 'run') {
   const ext = path.extname(file).toLowerCase();
   const cwd = path.dirname(file);
   const kind = LANGUAGES.get(ext);
   const standalone = { kind, file, cwd };
-  if (kind === 'java') return standalone;
 
   let cmake;
   let tsx;
@@ -55,6 +54,12 @@ function resolveTarget(file, { canInspect, assertProjectFile }) {
       if (isFile(target)) return assertProjectFile(target);
       return null;
     };
+    if (kind === 'java') {
+      if (projectFile('pom.xml')) return { kind: 'maven', file, cwd: dir, mode };
+      if (['build.gradle', 'build.gradle.kts', 'settings.gradle', 'settings.gradle.kts'].some(projectFile)) {
+        return { kind: 'gradle', file, cwd: dir, mode };
+      }
+    }
     if (WEB.has(ext)) {
       const project = webProject(dir, projectFile);
       if (project) return { ...project, file };
@@ -86,6 +91,7 @@ function resolveTarget(file, { canInspect, assertProjectFile }) {
     if (dir === path.dirname(dir)) break;
   }
   if (cmake) return cmake;
+  if (kind === 'java' && mode !== 'run') throw new Error('Otvorite Java fajl u Maven ili Gradle projektu.');
   if (tsx) return { ...standalone, cli: tsx };
   if (kind) return standalone;
   if (WEB.has(ext)) throw new Error('Otvorite folder React ili Angular projekta sa package.json da biste pokrenuli ovaj fajl.');

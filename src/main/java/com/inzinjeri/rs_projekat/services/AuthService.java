@@ -17,11 +17,13 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.security.core.Authentication;
 
 import java.time.Instant;
+import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -34,6 +36,7 @@ public class AuthService {
     public static final String CLAIM_KORISNIK_ID = "korisnikId";
     public static final String CLAIM_STUDENT_ID = "studentId";
     public static final String CLAIM_PROFESOR_ID = "profesorId";
+    private static final String KRAJ_SESIJE = "krajSesije";
 
     private final KorisnikRepository korisnikRepository;
     private final PasswordEncoder passwordEncoder;
@@ -121,10 +124,33 @@ public class AuthService {
         return identity.substring(prefix.length()).toLowerCase(java.util.Locale.ROOT) + "@raf.rs";
     }
 
-    private Prijava prijavaZa(Korisnik korisnik) {
-
+    @Transactional(readOnly = true)
+    public Prijava obnovi(Jwt token) {
         Instant sada = Instant.now();
+        Object granica = token.getClaim(KRAJ_SESIJE);
+        if (!(granica instanceof Number sekunde) || token.getExpiresAt() == null || !sada.isBefore(token.getExpiresAt())
+                || sekunde.longValue() <= sada.getEpochSecond()) {
+            throw new UnauthorizedException("Prijavite se ponovo");
+        }
+        Object identitet = token.getClaim(CLAIM_KORISNIK_ID);
+        if (!(identitet instanceof Number id)) throw new UnauthorizedException("Nalog ne postoji");
+        Korisnik korisnik = korisnikRepository.findById(id.longValue())
+                .filter(nalog -> nalog.getEmail().equals(token.getSubject()) && nalog.getUloga() != null
+                        && nalog.getUloga().name().equals(token.getClaimAsString(SecurityConfig.CLAIM_ULOGA)))
+                .orElseThrow(() -> new UnauthorizedException("Nalog više ne odgovara prijavi"));
+        return prijavaZa(korisnik, sada, Instant.ofEpochSecond(sekunde.longValue()));
+    }
+
+    private Prijava prijavaZa(Korisnik korisnik) {
+        Instant sada = Instant.now();
+        Duration trajanje = securityProperties.jwtTrajanje();
+        Duration sesija = trajanje.compareTo(Duration.ofHours(8)) > 0 ? trajanje : Duration.ofHours(8);
+        return prijavaZa(korisnik, sada, sada.plus(sesija));
+    }
+
+    private Prijava prijavaZa(Korisnik korisnik, Instant sada, Instant krajSesije) {
         Instant istice = sada.plus(securityProperties.jwtTrajanje());
+        if (istice.isAfter(krajSesije)) istice = krajSesije;
 
         // Podaci koji se upisuju u JWT token.
         JwtClaimsSet.Builder claims = JwtClaimsSet.builder()
@@ -132,6 +158,7 @@ public class AuthService {
                 .subject(korisnik.getEmail())
                 .issuedAt(sada)
                 .expiresAt(istice)
+                .claim(KRAJ_SESIJE, krajSesije.getEpochSecond())
                 .claim(SecurityConfig.CLAIM_ULOGA, korisnik.getUloga().name())
                 .claim(CLAIM_KORISNIK_ID, korisnik.getId());
 

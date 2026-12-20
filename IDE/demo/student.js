@@ -89,6 +89,7 @@ async function start() {
       if (predaja) {
         radna.rad.status = 'PREDAT';
         radna.rad.vremePredaje = new Date();
+        radna.rad.revizijaPredaje = randomUUID();
         return send(200, radna.rad);
       }
       radna.revizija = randomUUID();

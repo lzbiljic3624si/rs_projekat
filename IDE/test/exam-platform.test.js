@@ -14,9 +14,42 @@ test('project files use portable relative paths', () => {
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { zipSync, strToU8 } = require('fflate');
+const { zipSync, strToU8, unzipSync } = require('fflate');
 const { ExamPlatform, projectFiles, unpack } = require('../src/main/exam-platform');
 const { Workspace } = require('../src/main/workspace');
+
+test('one renewal serves concurrent requests and signing in again keeps the active exam', async () => {
+  let renewals = 0;
+  let loginEmail = 'student@raf.rs';
+  const exam = new ExamPlatform({ workspace: new Workspace(), dataPath: () => os.tmpdir(),
+    fetcher: async (address, request) => {
+      const route = new URL(address).pathname;
+      if (route === '/api/auth/login') return Response.json({
+        token: 'initial', uloga: 'STUDENT', email: loginEmail, istice: new Date(Date.now() + 3600_000),
+      });
+      if (route === '/api/auth/obnovi') {
+        assert.equal(request.headers.Authorization, 'Bearer initial');
+        renewals++;
+        return Response.json({ token: 'renewed', uloga: 'STUDENT', email: loginEmail, istice: new Date(Date.now() + 7200_000) });
+      }
+      assert.equal(request.headers.Authorization, 'Bearer renewed');
+      return Response.json([]);
+    } });
+  await exam.login(loginEmail, 'password');
+  const active = { directory: 'student-work', revision: 'saved' };
+  exam.active = active;
+  exam.session.renewAt = Date.now();
+  await Promise.all([exam.request('GET', '/rad/moj'), exam.request('GET', '/prijave/moje')]);
+  assert.equal(renewals, 1);
+  assert.equal(exam.active, active);
+
+  loginEmail = 'different@raf.rs';
+  await assert.rejects(exam.login(loginEmail, 'password', true), /istim nalogom/);
+  assert.equal(exam.session.token, 'renewed');
+  loginEmail = 'student@raf.rs';
+  await exam.login(loginEmail, 'password', true);
+  assert.equal(exam.active, active);
+});
 
 test('Windows demo login uses server-confirmed student identity without sending credentials', async () => {
   const exam = new ExamPlatform({ workspace: new Workspace(), dataPath: () => os.tmpdir(),
@@ -77,8 +110,13 @@ test('professor can open filtered assignments and manage comments on read-only s
   assert.deepEqual(await exam.request('POST', '/prijave/predmet/4/rok/1/spisak',
     { emailovi: ['ana@test.rs'] }), [{ id: 11 }]);
   assert.equal(await exam.request('DELETE', '/prijave/delete/11'), null);
-  const starter = path.join(await exam.review(5, true), 'src', 'Main.java');
-  const work = path.join(await exam.review(8), 'src', 'Main.java');
+  const starterDirectory = await exam.review(5, true);
+  assert.throws(() => exam.snapshotForTest(starterDirectory), /predati rad/);
+  const starter = path.join(starterDirectory, 'src', 'Main.java');
+  const reviewDirectory = await exam.review(8);
+  const work = path.join(reviewDirectory, 'src', 'Main.java');
+  assert.throws(() => exam.snapshotForTest(starterDirectory), /predati rad/);
+  assert.equal(Buffer.from(unzipSync(exam.snapshotForTest(reviewDirectory).bytes)['src/Main.java']).toString(), '// submitted');
   assert.equal(await workspace.readTextFile(starter), '// starter');
   assert.equal(await workspace.readTextFile(work), '// submitted');
   assert.throws(() => exam.assertCanWrite(work), /samo za čitanje/);
@@ -87,8 +125,11 @@ test('professor can open filtered assignments and manage comments on read-only s
   assert.deepEqual(await exam.request('POST', '/komentar/rad/8', comment), savedComment);
   assert.equal(await exam.request('DELETE', '/komentar/19'), null);
   assert.equal(await workspace.readTextFile(work), '// submitted');
+  exam.closeReview(reviewDirectory);
+  assert.throws(() => exam.snapshotForTest(reviewDirectory), /predati rad/);
   role = 'STUDENT';
   await exam.login('student@example.com', 'password');
+  assert.throws(() => exam.snapshotForTest(reviewDirectory), /odgovarajuća prijava/);
   await assert.rejects(exam.request('DELETE', '/komentar/19'), /odgovarajuća prijava/);
 });
 
@@ -112,12 +153,12 @@ test('local edits survive a failed upload and restart; remote recovery becomes t
       return new Response(archive, { headers: { [revisionHeader]: revision } });
     }
     if (route === '/api/rad/8/radna-kopija') {
-      if (!network) throw new Error('Disconnected');
       assert.equal(request.headers[revisionHeader], revision);
       const files = request.body.getAll('files');
       const names = request.body.getAll('paths');
       archive = zip(await files[names.indexOf('src/Main.java')].text());
       revision = 'saved';
+      if (!network) throw new Error('Odgovor je izgubljen nakon upisa.');
       return new Response(null, { status: 204, headers: { [revisionHeader]: revision } });
     }
     if (route === '/api/rad/8/predaj') {
@@ -146,19 +187,20 @@ test('local edits survive a failed upload and restart; remote recovery becomes t
   const restarted = await start();
   assert.equal((await restarted.prepare(5, false)).directory, directory);
   assert.equal(await fs.readFile(main, 'utf8'), '// solution');
+  await fs.writeFile(main, '// solution after reconnect', 'utf8');
   network = true;
-  assert.deepEqual(await restarted.sync(false), { unchanged: false });
+  assert.equal((await restarted.sync(false)).unchanged, false);
   assert.deepEqual(await restarted.sync(false), { unchanged: true });
   await fs.writeFile(main, '// newer local work', 'utf8');
   const restored = await restarted.prepare(5, true);
   assert.notEqual(restored.directory, directory);
-  assert.equal(await fs.readFile(path.join(restored.directory, 'src', 'Main.java'), 'utf8'), '// solution');
+  assert.equal(await fs.readFile(path.join(restored.directory, 'src', 'Main.java'), 'utf8'), '// solution after reconnect');
   assert.equal(await fs.readFile(main, 'utf8'), '// newer local work');
   const secondRestart = await start();
   assert.equal((await secondRestart.prepare(5, false)).directory, restored.directory);
   assert.deepEqual(await secondRestart.sync(true), { rad: { id: 8, status: 'PREDAT' } });
   assert.equal(submitted, true);
-  assert.equal(lastUpload, '// solution');
+  assert.equal(lastUpload, '// solution after reconnect');
   assert.throws(() => secondRestart.assertCanRun(main), /samo dok je ispit u toku/);
 });
 

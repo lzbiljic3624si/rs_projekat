@@ -488,8 +488,8 @@ class DopuneApiHttpTest {
                 .andExpect(status().isConflict());
         mvc.perform(get(putanja).with(profesor())).andExpect(status().isForbidden());
         assertEquals(StatusRada.PREUZET, rad.getStatus());
-        assertEquals("b".repeat(40), rad.getGithubCommit());
-        verify(github).publishSnapshot(eq("prof/rok"), eq("RS/G1/student"), anyList(), isNull());
+        assertNull(rad.getGithubCommit());
+        verify(github, never()).publishSnapshot(anyString(), anyString(), anyList(), any());
     }
 
     @ParameterizedTest

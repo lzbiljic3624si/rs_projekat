@@ -24,6 +24,7 @@ import java.time.LocalDateTime;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.ArrayList;
 
 @Service
 @RequiredArgsConstructor
@@ -144,19 +145,31 @@ public class RadService {
         List<Rad> radovi = radRepository.findByPredmetIdAndFilters(predmetId, status, grupaId, terminId, zadatakId);
 
         // Pripremamo izvore za zajednicku ZIP arhivu.
-        List<GitHubService.ArchiveSource> izvori = radovi.stream()
+        List<Rad> izabrani = radovi.stream()
                 .filter(rad -> rad.getStatus() == StatusRada.PREDAT
                         || rad.getStatus() == StatusRada.OCENJEN)
                 .filter(filteri::odgovara)
                 .sorted(java.util.Comparator.comparing(Rad::getId))
-                .map(this::napraviArchiveSource)
                 .toList();
 
-        if(izvori.isEmpty()) {
+        if(izabrani.isEmpty()) {
             throw new ResourceNotFoundException("Nema predatih ili ocenjenih radova za zadate filtere");
         }
 
-        // Pravimo jednu ZIP arhivu od svih pronadjenih radova.
+        List<GitHubService.ArchiveSource> izvori = new ArrayList<>();
+        long ukupnoBajtova = 0;
+        int ukupnoFajlova = 0;
+        for (Rad rad : izabrani) {
+            var izvor = napraviArchiveSource(rad);
+            if (izvor.files() != null) {
+                ukupnoFajlova += izvor.files().size();
+                ukupnoBajtova += izvor.files().stream().mapToLong(file -> file.content().length).sum();
+                if (ukupnoFajlova > GitHubService.MAX_EXPORT_FILES || ukupnoBajtova > GitHubService.MAX_EXPORT_BYTES) {
+                    throw GitHubService.exportLimit();
+                }
+            }
+            izvori.add(izvor);
+        }
         return github.archiveMany(izvori);
     }
 
@@ -230,10 +243,12 @@ public class RadService {
             throw new ConflictException("Automatska predaja je dostupna tek po isteku ispita");
         }
 
-        radneKopije.proveriRevizijuPredaje(radId, revizija);
         var upload = GitHubFiles.upload(files, paths);
         if (rad.getGithubRepo() == null || rad.getGithubFolder() == null || rad.getIzvorniCommit() == null) {
             throw new ConflictException("Rad nema GitHub izvor; profesor prvo treba da objavi fajlove zadatka");
+        }
+        if (revizija != null) {
+            return potvrdiPredaju(rad, radneKopije.sacuvajVerziju(rad, revizija, upload), sada);
         }
         premestiZasebanRad(rad);
         String commit = github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), upload, rad.getGithubCommit());
@@ -247,6 +262,11 @@ public class RadService {
         var termin = rad.getZadatak().getGrupa().getTermin();
         LocalDateTime kraj = termin.getDatum().atTime(termin.getVremeKraj());
         if (!LocalDateTime.now(clock).isAfter(kraj.plusMinutes(5))) return;
+        var kopija = radneKopije.sacuvaniProjekat(radId);
+        if (kopija.isPresent()) {
+            potvrdiPredaju(rad, kopija.get().revizija(), kraj);
+            return;
+        }
         premestiZasebanRad(rad);
         String commit = rad.getGithubCommit();
         if (commit == null) {
@@ -256,6 +276,25 @@ public class RadService {
             commit = github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), upload, null);
         }
         zakljuciPredaju(rad, commit, kraj);
+    }
+
+    private Rad potvrdiPredaju(Rad rad, String revizija, LocalDateTime vreme) {
+        rad.setRevizijaPredaje(revizija);
+        rad.setRepoPutanjaResenja(null);
+        rad.setVremePredaje(vreme);
+        rad.setStatus(StatusRada.PREDAT);
+        return radRepository.save(rad);
+    }
+
+    @Transactional
+    public void objaviPotvrdjenuPredaju(Long id) {
+        Rad rad = radRepository.findByIdZaIzmenu(id).orElse(null);
+        if (rad == null || rad.getRevizijaPredaje() == null || rad.getRepoPutanjaResenja() != null) return;
+        var files = fajloviPotvrdjenePredaje(rad);
+        premestiZasebanRad(rad);
+        String commit = github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), files, rad.getGithubCommit());
+        rad.setGithubCommit(commit);
+        rad.setRepoPutanjaResenja(GitHubFiles.folderUrl(rad.getGithubRepo(), commit, rad.getGithubFolder()));
     }
 
     private Rad zakljuciPredaju(Rad rad, String commit, LocalDateTime sada) {
@@ -328,10 +367,6 @@ public class RadService {
         rad.setStudent(student);
         rad.setZadatak(zadatak);
         pripremiGitHubRad(rad, student, zadatak);
-        if (oporavak) {
-            var fajlovi = github.fajlovi(zadatak.getGithubRepo(), zadatak.getGithubCommit(), zadatak.getGithubFolder());
-            rad.setGithubCommit(github.publishSnapshot(rad.getGithubRepo(), rad.getGithubFolder(), fajlovi, null));
-        }
         rad.setVremePreuzimanja(sada);
         rad.setStatus(StatusRada.PREUZET);
 
@@ -376,6 +411,10 @@ public class RadService {
     @Transactional(readOnly = true)
     public List<GitHubService.TreeEntry> stablo(Long id, boolean radna, Authentication auth) {
         Rad rad = byId(id, auth);
+        if (!radna && rad.getRevizijaPredaje() != null) {
+            return fajloviPotvrdjenePredaje(rad).stream().map(file ->
+                    new GitHubService.TreeEntry(file.path(), "blob", null, file.content().length)).toList();
+        }
         String commit = commitZaCitanje(rad, radna);
         return github.tree(rad.getGithubRepo(), commit, rad.getGithubFolder());
     }
@@ -383,6 +422,12 @@ public class RadService {
     @Transactional(readOnly = true)
     public GitHubService.FileContent fajl(Long id, String path, boolean radna, Authentication auth) {
         Rad rad = byId(id, auth);
+        if (!radna && rad.getRevizijaPredaje() != null) {
+            String validated = GitHubFiles.path(path);
+            var file = fajloviPotvrdjenePredaje(rad).stream().filter(item -> item.path().equals(validated))
+                    .findFirst().orElseThrow(() -> new ResourceNotFoundException("Fajl ne postoji"));
+            return new GitHubService.FileContent(file.path(), null, null, file.content(), !GitHubFiles.isText(file.content()));
+        }
         String commit = commitZaCitanje(rad, radna);
         return github.read(rad.getGithubRepo(), commit, rad.getGithubFolder(), GitHubFiles.path(path));
     }
@@ -390,8 +435,18 @@ public class RadService {
     @Transactional(readOnly = true)
     public byte[] arhiva(Long id, boolean radna, Authentication auth) {
         Rad rad = byId(id, auth);
+        if (!radna && rad.getRevizijaPredaje() != null) return potvrdjeniProjekat(rad).arhiva();
         String commit = commitZaCitanje(rad, radna);
         return github.archive(rad.getGithubRepo(), commit, rad.getGithubFolder());
+    }
+
+    private RadnaKopijaService.Projekat potvrdjeniProjekat(Rad rad) {
+        return radneKopije.sacuvaniProjekat(rad.getId()).filter(kopija -> kopija.revizija().equals(rad.getRevizijaPredaje()))
+                .orElseThrow(() -> new ConflictException("Potvrđena revizija rada nije dostupna"));
+    }
+
+    private List<GitHubService.UploadFile> fajloviPotvrdjenePredaje(Rad rad) {
+        return RadnaKopijaService.fajlovi(potvrdjeniProjekat(rad).arhiva());
     }
 
     private String commitZaCitanje(Rad rad, boolean radna) {
@@ -420,6 +475,9 @@ public class RadService {
     }
 
     private GitHubService.ArchiveSource napraviArchiveSource(Rad rad){
+        if (rad.getRevizijaPredaje() != null) {
+            return new GitHubService.ArchiveSource(rad.getId(), null, null, rad.getGithubFolder(), fajloviPotvrdjenePredaje(rad));
+        }
         if(rad.getGithubRepo() == null
                 || rad.getGithubFolder() == null
                 || rad.getGithubCommit() == null){

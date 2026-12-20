@@ -50,6 +50,9 @@ public interface RadRepository extends JpaRepository<Rad, Long> {
 
     List<Rad> findByZadatak_Grupa_Termin_Id(Long terminId);
 
+    @Query("select r.id from Rad r where r.revizijaPredaje is not null and r.repoPutanjaResenja is null order by r.id")
+    List<Long> predajeZaObjavu();
+
     @Query("""
             select r.id from Rad r join r.zadatak.grupa.termin t
             where r.status = :status and r.githubRepo is not null

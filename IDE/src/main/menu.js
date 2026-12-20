@@ -48,6 +48,9 @@ function buildMenuTemplate({ platform, send, vimEnabled = true }) {
       label: label('&Fajl'),
       submenu: [
         { label: 'Novi Java fajl', accelerator: 'CmdOrCtrl+Shift+N', click: cmd('file.new') },
+        { label: 'Nova Java klasa…', click: cmd('file.newClass') },
+        { label: 'Novi Java paket…', click: cmd('file.newPackage') },
+        { label: 'Otvori fajl ili klasu…', accelerator: 'CmdOrCtrl+Shift+O', click: cmd('file.search') },
         { type: 'separator' },
         { label: 'Otvori fajl…', click: cmd('file.open') },
         { label: 'Otvori folder…', click: cmd('file.openFolder') },
@@ -77,6 +80,10 @@ function buildMenuTemplate({ platform, send, vimEnabled = true }) {
         // Pretragu nudimo kao komandu editora (u Vim-u se traži sa / i ?).
         { label: 'Pronađi', click: cmd('edit.find') },
         { label: 'Zameni', click: cmd('edit.replace') },
+        { label: 'Pronađi u projektu…', accelerator: 'CmdOrCtrl+Shift+F', click: cmd('edit.searchProject') },
+        { label: 'Formatiraj kod', click: cmd('edit.format') },
+        { label: 'Brze ispravke', accelerator: 'Alt+Enter', click: cmd('edit.quickFix') },
+        { label: 'Preimenuj Java simbol', click: cmd('edit.rename') },
       ],
     },
     {
@@ -93,7 +100,7 @@ function buildMenuTemplate({ platform, send, vimEnabled = true }) {
         // Čekboks bez prečice: Vim se uključuje i klikom na oznaku moda u statusnoj traci.
         { id: 'view.toggleVim', label: 'Vim mod', type: 'checkbox', checked: vimEnabled, click: cmd('view.toggleVim') },
         { label: 'Relativni brojevi linija', click: cmd('view.toggleRelativeNumbers') },
-        { label: 'Prezentacijski mod (veliki font + tasteri)', accelerator: 'F9', click: cmd('view.presenterMode') },
+        { label: 'Prezentacijski mod (veliki font + tasteri)', click: cmd('view.presenterMode') },
         { type: 'separator' },
         { role: 'zoomIn', label: 'Uvećaj' },
         { role: 'zoomOut', label: 'Umanji' },
@@ -105,9 +112,24 @@ function buildMenuTemplate({ platform, send, vimEnabled = true }) {
       label: label('P&okreni'),
       submenu: [
         { label: 'Pokreni program ili projekat', accelerator: 'F5', click: cmd('run.start') },
+        { label: 'Pokreni (IntelliJ prečica)', accelerator: 'Shift+F10', click: cmd('run.start') },
+        { label: 'Pokreni testove projekta', click: cmd('run.test') },
+        { label: 'Kompajliraj Java projekat', click: cmd('run.build') },
         { label: 'Zaustavi', accelerator: 'Shift+F5', click: cmd('run.stop') },
         { type: 'separator' },
         { label: 'Proveri kompajlerom (:make)', accelerator: 'CmdOrCtrl+Shift+B', click: cmd('run.check') },
+      ],
+    },
+    {
+      label: 'Debugger',
+      submenu: [
+        { label: 'Pokreni Java debugger', accelerator: 'Shift+F9', click: cmd('debug.start') },
+        { label: 'Postavi ili ukloni tačku prekida', click: cmd('debug.breakpoint') },
+        { label: 'Nastavi izvršavanje', click: cmd('debug.continue') },
+        { label: 'Pređi preko poziva', click: cmd('debug.stepOver') },
+        { label: 'Uđi u poziv', click: cmd('debug.stepInto') },
+        { label: 'Prikaži lokalne promenljive', click: cmd('debug.locals') },
+        { label: 'Prikaži stek poziva', click: cmd('debug.stack') },
       ],
     },
     {

@@ -1,6 +1,7 @@
 'use strict';
 
 const path = require('node:path');
+const { stopTree } = require('./process-tree');
 
 function dimensions(cols, rows) {
   if (![cols, rows].every((size) => Number.isSafeInteger(size) && size >= 2 && size <= 500)) {
@@ -15,13 +16,17 @@ class TerminalSession {
   }
 
   start(cwd, cols, rows, send) {
-    if (this.process) return;
-    dimensions(cols, rows);
     const windows = process.platform === 'win32';
     const shell = windows
       ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
       : '/bin/sh';
-    const child = this.spawn(shell, windows ? ['-NoLogo'] : ['-i'], {
+    this.startProcess(shell, windows ? ['-NoLogo'] : ['-i', '+m'], cwd, cols, rows, send, true);
+  }
+
+  startProcess(executable, args, cwd, cols, rows, send, shell = false) {
+    if (this.process) return;
+    dimensions(cols, rows);
+    const child = this.spawn(executable, args, {
       name: 'xterm-256color',
       cwd,
       cols,
@@ -29,6 +34,7 @@ class TerminalSession {
       env: { ...process.env, TERM: 'xterm-256color' },
     });
     this.process = child;
+    this.shell = shell;
     child.onData((data) => {
       if (this.process === child) send({ data });
     });
@@ -52,6 +58,7 @@ class TerminalSession {
   dispose() {
     const child = this.process;
     this.process = null;
+    if (this.shell && child?.pid) return stopTree(child);
     child?.kill();
   }
 }

@@ -29,4 +29,15 @@ public class PredajaPoIsteku {
             }
         }
     }
+
+    @Scheduled(fixedDelay = 30_000, initialDelay = 30_000)
+    public void objaviPotvrdjenePredaje() {
+        for (Long id : radovi.predajeZaObjavu()) {
+            try {
+                radService.objaviPotvrdjenuPredaju(id);
+            } catch (RuntimeException e) {
+                log.warn("Predati rad {} nije objavljen na GitHub-u. Sledi ponovni pokušaj.", id, e);
+            }
+        }
+    }
 }

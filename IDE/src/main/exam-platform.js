@@ -1,15 +1,18 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const { createWriteStream } = require('node:fs');
+const { pipeline } = require('node:stream/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { userInfo } = require('node:os');
 const { createHash, randomUUID } = require('node:crypto');
 const { promisify } = require('node:util');
-const { unzipSync } = require('fflate');
+const { unzipSync, zipSync } = require('fflate');
 
 const runFile = promisify(execFile);
 const REVISION = 'X-Radna-Revizija';
+const SESSION_EXPIRED = 'Prijava nije važeća. Prijavite se ponovo.';
 const FILE_LIMIT = 2 * 1024 * 1024;
 const TOTAL_LIMIT = 10 * 1024 * 1024;
 const FILE_COUNT = 200;
@@ -116,11 +119,13 @@ function archiveFiles(bytes) {
 }
 
 async function unpack(bytes, destination) {
-  for (const { name, content } of archiveFiles(bytes)) {
+  const files = archiveFiles(bytes);
+  for (const { name, content } of files) {
     const file = path.join(destination, projectPath(name));
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, content, { flag: 'wx' });
   }
+  return files;
 }
 
 function addFiles(form, files) {
@@ -150,7 +155,11 @@ class ExamPlatform {
     this.pending = false;
   }
 
-  async api(route, { method = 'GET', body, revision, token = this.session?.token } = {}) {
+  async api(route, { method = 'GET', body, revision, token, timeout = 60_000 } = {}) {
+    if (token === undefined) {
+      await this.renewSession();
+      token = this.session?.token;
+    }
     const headers = {};
     if (token) headers.Authorization = 'Bearer ' + token;
     if (revision) headers[REVISION] = revision;
@@ -161,17 +170,50 @@ class ExamPlatform {
     let response;
     try {
       response = await this.fetch(this.base + '/api' + route, {
-        method, headers, body, redirect: 'error', signal: AbortSignal.timeout(60000),
+        method, headers, body, redirect: 'error', signal: AbortSignal.timeout(timeout),
       });
     } catch {
       throw new Error('Veza sa serverom nije dostupna. Proverite adresu i pokušajte ponovo.');
     }
     if (!response.ok) {
+      if (token && response.status === 401) throw new Error(SESSION_EXPIRED);
       const details = await response.json().catch(() => ({}));
       throw new Error(details.message || details.detail ||
         (response.status === 401 ? 'Prijava nije važeća. Prijavite se ponovo.' : 'Server je vratio grešku ' + response.status + '.'));
     }
     return response;
+  }
+
+  async renewSession() {
+    const session = this.session;
+    if (!session?.expiresAt || Date.now() < session.renewAt) return;
+    if (!this.renewing) {
+      this.renewing = (async () => {
+        try {
+          const response = await this.api('/auth/obnovi', { method: 'POST', token: session.token, timeout: 5_000 });
+          const next = await response.json();
+          if (this.session === session && next.token && next.uloga === session.uloga && next.email === session.email) {
+            const renewed = this.loginSession(next, session.email);
+            if (renewed.expiresAt <= session.expiresAt) renewed.renewAt = renewed.expiresAt;
+            this.session = renewed;
+          }
+        } catch {
+          // Ako obnova trenutno ne uspe, važeći token i dalje može da se koristi.
+        } finally {
+          this.renewing = null;
+        }
+      })();
+    }
+    await this.renewing;
+    if (this.session === session && Date.now() >= session.expiresAt) throw new Error(SESSION_EXPIRED);
+  }
+
+  loginSession({ token, uloga, email, istice }, fallbackEmail) {
+    const expiresAt = typeof istice === 'number' && istice < 1e12 ? istice * 1000
+      : new Date(istice ?? NaN).getTime();
+    const now = Date.now();
+    return { token, uloga, email: email || fallbackEmail, expiresAt,
+      renewAt: expiresAt - Math.min(120_000, Math.max(5_000, (expiresAt - now) / 2)) };
   }
 
   configureBase() {
@@ -185,24 +227,28 @@ class ExamPlatform {
     this.base = url.href.replace(/\/$/, '');
   }
 
-  async login(email, lozinka) {
+  async login(email, lozinka, resume = false) {
     this.configureBase();
     const response = await this.api('/auth/login', { method: 'POST', body: { email, lozinka }, token: null });
-    const { token, uloga, email: confirmedEmail } = await response.json();
-    if (!token || !['STUDENT', 'PROFESOR'].includes(uloga)) throw new Error('Nalog nema ulogu za polaganje ili ocenjivanje.');
-    this.session = { token, uloga, email: confirmedEmail || email };
-    this.active = null;
-    return { uloga, email: this.session.email };
+    const session = this.loginSession(await response.json(), email);
+    if (!session.token || !['STUDENT', 'PROFESOR'].includes(session.uloga)) throw new Error('Nalog nema ulogu za polaganje ili ocenjivanje.');
+    if (resume && (session.email !== this.session?.email || session.uloga !== this.session?.uloga)) {
+      throw new Error('Prijavite se istim nalogom da nastavite otvoreni rad.');
+    }
+    this.session = session;
+    if (!resume) this.active = null;
+    return { uloga: session.uloga, email: session.email };
   }
 
   async loginWindowsDemo() {
     this.configureBase();
     const response = await this.api('/auth/windows-demo', { method: 'POST', token: null });
-    const { token, uloga, email } = await response.json();
+    const result = await response.json();
+    const { token, uloga, email } = result;
     if (!token || uloga !== 'STUDENT' || typeof email !== 'string' || !email) {
       throw new Error('Windows demo prijava nije vratila studentski nalog.');
     }
-    this.session = { token, uloga, email };
+    this.session = this.loginSession(result, email);
     this.active = null;
     return { uloga, email };
   }
@@ -211,6 +257,7 @@ class ExamPlatform {
     if (this.pending) throw new Error('Sačekajte završetak slanja.');
     this.session = null;
     this.active = null;
+    this.reviewSnapshot = null;
   }
 
   async request(method, route, body) {
@@ -300,8 +347,13 @@ class ExamPlatform {
     }
     const directory = path.join(version, 'projekat');
     const statePath = path.join(version, 'revizija');
+    const attemptPath = path.join(version, 'slanje-u-toku');
+    const attempted = await fs.readFile(attemptPath, 'utf8').catch((error) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
     this.workspace.allowDirectory(directory);
-    this.active = { directory, statePath, revision, radId: attempt.rad.id, hash: null, deadline };
+    this.active = { directory, statePath, attemptPath, attempted, revision, radId: attempt.rad.id, hash: null, deadline };
     const elapsed = performance.now() - responseTime;
     return { ...attempt, directory, preostaloTermina: remaining - elapsed, preostaloPredaje: grace - elapsed };
   }
@@ -315,10 +367,29 @@ class ExamPlatform {
     try {
       const files = await projectFiles(work.directory);
       const hash = fingerprint(files);
-      if (!final && hash === work.hash) return { unchanged: true };
+      if (!final && hash === work.hash) {
+        await this.renewSession();
+        return { unchanged: true };
+      }
       const route = '/rad/' + work.radId + (final ? '/predaj' : '/radna-kopija');
       let response;
       try {
+        // Posle izgubljene potvrde prihvatamo samo verziju čiji smo sadržaj već poslali.
+        if (work.attempted && work.attempted !== hash) {
+          const candidate = await this.api('/rad/' + work.radId + '/radna-kopija');
+          const revision = candidate.headers.get(REVISION);
+          if (revision !== work.revision) {
+            if (!revision || fingerprint(archiveFiles(await candidate.arrayBuffer())) !== work.attempted) {
+              throw new Error('Na serveru je druga radna kopija. Otvorite je za poređenje. Lokalni fajlovi su sačuvani.');
+            }
+            await atomicText(work.statePath, revision);
+            work.revision = revision;
+          }
+        }
+        if (!final) {
+          await atomicText(work.attemptPath, hash);
+          work.attempted = hash;
+        }
         const body = addFiles(new FormData(), files);
         if (final && poIsteku) body.append('poIsteku', 'true');
         response = await this.api(route, {
@@ -345,8 +416,10 @@ class ExamPlatform {
       if (!revision) throw new Error('Server nije potvrdio reviziju radne kopije.');
       work.revision = revision;
       await atomicText(work.statePath, revision);
+      await fs.rm(work.attemptPath, { force: true });
+      work.attempted = null;
       work.hash = hash;
-      return { unchanged: false };
+      return { unchanged: false, revision };
     } finally {
       work.finalizing = false;
       this.pending = false;
@@ -366,13 +439,35 @@ class ExamPlatform {
   async review(itemId, task) {
     if (!this.session) throw new Error('Prvo se prijavite.');
     if (task) this.verifyRole('PROFESOR');
+    const session = this.session;
+    const request = {};
+    this.reviewRequest = request;
+    this.reviewSnapshot = null;
     const response = await this.api((task ? '/zadaci/' : '/rad/') + id(itemId) + '/download');
+    const bytes = Buffer.from(await response.arrayBuffer());
     const root = path.join(this.dataPath(), 'pregledi');
     await fs.mkdir(root, { recursive: true });
     const directory = await fs.mkdtemp(path.join(root, (task ? 'zadatak-' : 'rad-') + itemId + '-'));
-    await unpack(await response.arrayBuffer(), directory);
+    const files = await unpack(bytes, directory);
+    if (this.session !== session || this.reviewRequest !== request) throw new Error('Pregled je promenjen.');
     this.workspace.allowDirectory(directory);
+    if (!task && session.uloga === 'PROFESOR') {
+      this.reviewSnapshot = { directory, bytes: zipSync(Object.fromEntries(files.map(({ name, content }) => [name, content]))), session };
+    }
     return directory;
+  }
+
+  snapshotForTest(directory) {
+    this.verifyRole('PROFESOR');
+    const snapshot = this.reviewSnapshot;
+    if (!snapshot || snapshot.session !== this.session || snapshot.directory !== directory) {
+      throw new Error('Otvorite predati rad koji želite da testirate.');
+    }
+    return snapshot;
+  }
+
+  closeReview(directory) {
+    if (this.reviewSnapshot?.directory === directory) this.reviewSnapshot = null;
   }
 
   async download(predmetId, filters, destination) {
@@ -381,10 +476,10 @@ class ExamPlatform {
     for (const key of ['rokId', 'terminId', 'grupaId', 'ucionicaId', 'studentId']) {
       if (filters[key]) query.set(key, String(id(filters[key])));
     }
-    const response = await this.api('/rad/predmet/' + id(predmetId) + '/resenja.zip?' + query);
+    const response = await this.api('/rad/predmet/' + id(predmetId) + '/resenja.zip?' + query, { timeout: 300_000 });
     const temporary = destination + '.' + randomUUID();
     try {
-      await fs.writeFile(temporary, Buffer.from(await response.arrayBuffer()), { flag: 'wx' });
+      await pipeline(response.body, createWriteStream(temporary, { flags: 'wx' }));
       await fs.rename(temporary, destination);
     } finally {
       await fs.rm(temporary, { force: true });

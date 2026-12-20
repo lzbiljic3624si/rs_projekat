@@ -17,6 +17,7 @@
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
+const { keywords } = require('../renderer/js/lint/java-linter');
 
 /** Folderi koje ne prikazujemo u Explorer-u (build izlaz, alati, sistem). */
 const HIDDEN_NAMES = new Set(['node_modules', 'target', 'out', 'build', '__pycache__']);
@@ -24,6 +25,7 @@ const HIDDEN_NAMES = new Set(['node_modules', 'target', 'out', 'build', '__pycac
 const HIDDEN_EXTENSIONS = new Set(['.class', '.jar']);
 /** Monaco je editor teksta; ogroman fajl bi usporio ceo prozor. */
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
+const JAVA_RESERVED = new Set([...keywords, '_', 'true', 'false', 'null', 'var', 'record', 'yield', 'sealed', 'permits']);
 
 class AccessDeniedError extends Error {
   constructor(target) {
@@ -75,11 +77,76 @@ class Workspace {
     const entries = await fsp.readdir(abs, { withFileTypes: true });
     return entries
       .filter((e) => !e.name.startsWith('.') && !HIDDEN_NAMES.has(e.name))
+      .filter((e) => e.isDirectory() || e.isFile())
       .filter((e) => e.isDirectory() || !HIDDEN_EXTENSIONS.has(path.extname(e.name).toLowerCase()))
       .map((e) => ({ name: e.name, path: path.join(abs, e.name), type: e.isDirectory() ? 'directory' : 'file' }))
       .sort((a, b) =>
         a.type !== b.type ? (a.type === 'directory' ? -1 : 1) : a.name.localeCompare(b.name, 'sr', { numeric: true }),
       );
+  }
+
+  async search(root, query, inContents, openDocuments = new Map()) {
+    const absolute = this.assertAllowed(root);
+    if (!this.roots.has(absolute) || typeof query !== 'string' || query.length > 200) {
+      throw new Error('Otvorite projekat i unesite do 200 znakova.');
+    }
+    const needle = query.trim().toLowerCase();
+    if (!needle) return { hits: [], limited: false };
+    const directories = [absolute];
+    const hits = [];
+    let visited = 0;
+    let bytes = 0;
+    while (directories.length) {
+      const dir = directories.pop();
+      for (const entry of await this.listDirectory(dir)) {
+        if (++visited > 5000 || hits.length >= 100 || bytes >= 20 * 1024 * 1024) return { hits, limited: true };
+        if (entry.type === 'directory') {
+          directories.push(entry.path);
+          continue;
+        }
+        const relative = path.relative(absolute, entry.path);
+        if (!inContents) {
+          if (relative.toLowerCase().includes(needle)) hits.push({ path: entry.path, relative });
+          continue;
+        }
+        try {
+          const info = await fsp.lstat(entry.path);
+          if (!info.isFile() || info.size > 2 * 1024 * 1024) continue;
+          const text = openDocuments.get(entry.path) ?? await this.readTextFile(entry.path);
+          bytes += Buffer.byteLength(text);
+          for (const [index, line] of text.split(/\r?\n/).entries()) {
+            const column = line.toLowerCase().indexOf(needle);
+            if (column < 0) continue;
+            hits.push({ path: entry.path, relative, line: index + 1, column: column + 1, preview: line.trim().slice(0, 200) });
+            if (hits.length === 100) return { hits, limited: true };
+          }
+        } catch (error) {
+          if (!['ENOENT', 'EACCES', 'EPERM'].includes(error.code) && !error.message.startsWith('Ovo je binarni fajl')) throw error;
+        }
+      }
+    }
+    return { hits, limited: false };
+  }
+
+  async createJava(directory, qualifiedName, isPackage) {
+    const source = this.assertAllowed(directory);
+    if (typeof qualifiedName !== 'string' || qualifiedName.length > 200) throw new Error('Neispravan Java naziv.');
+    const parts = qualifiedName.split('.');
+    if (parts.some((part) => !/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(part) || JAVA_RESERVED.has(part))) {
+      throw new Error('Unesite ispravno ime Java klase ili paketa, npr. rs.ispit.Resenje.');
+    }
+    const name = isPackage ? null : parts.pop();
+    let folder = source;
+    for (const part of parts) {
+      folder = path.join(folder, part);
+      await fsp.mkdir(folder).catch((error) => { if (error.code !== 'EEXIST') throw error; });
+      if (!(await fsp.lstat(folder)).isDirectory()) throw new Error('Putanja paketa mora biti običan folder.');
+    }
+    if (!name) return null;
+    const target = path.join(folder, name + '.java');
+    const declaration = parts.length ? 'package ' + parts.join('.') + ';\n\n' : '';
+    await fsp.writeFile(target, declaration + 'public class ' + name + ' {\n}\n', { flag: 'wx' });
+    return target;
   }
 
   async readTextFile(file) {

@@ -170,13 +170,10 @@ class GitHubWorkflowServiceTest {
     }
 
     @Test
-    void prviPocetakKopiraObjavljeniZadatakUFolderStudentaPoredZadatka() {
+    void prviPocetakRezerviseFolderStudentaBezGitHubPoziva() {
         grupa.setNaziv("Preimenovana grupa");
         grupa.getTermin().getPredmet().setNaziv("Preimenovan predmet");
         when(radovi.findByStudentIZadatakZaIzmenu(7L,5L)).thenReturn(Optional.empty());
-        var fajlovi = List.of(new GitHubService.UploadFile("A.java", new byte[]{1}));
-        when(github.fajlovi("prof/novembar", source, "Programiranje/Grupa1/zadatak")).thenReturn(fajlovi);
-        when(github.publishSnapshot("prof/novembar", "Programiranje/Grupa1/pperic2126si", fajlovi, null)).thenReturn(submitted);
 
         var odgovor = radService.zapocni(5L, studentAuth);
 
@@ -192,7 +189,8 @@ class GitHubWorkflowServiceTest {
         assertEquals("Programiranje/Grupa1/pperic2126si", sacuvan.getValue().getGithubFolder());
         zadatak.setGithubCommit("f".repeat(40));
         assertEquals(source, sacuvan.getValue().getIzvorniCommit());
-        assertEquals(submitted, sacuvan.getValue().getGithubCommit());
+        assertNull(sacuvan.getValue().getGithubCommit());
+        verifyNoInteractions(github);
     }
 
     @Test
