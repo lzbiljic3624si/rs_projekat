@@ -103,6 +103,10 @@
       }
       // Zastareo odgovor: fajl je zatvoren, ili je u međuvremenu pokrenuta nova provera.
       if (doc.model.isDisposed() || doc.javacRequest !== requestId) return null;
+      if (result.skipped) {
+        this.emit('javac-done', { doc, skipped: true, reason: result.reason });
+        return result;
+      }
       if (!result.available) {
         this.emit('javac-done', { doc, unavailable: true, reason: result.reason });
         return result;

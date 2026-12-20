@@ -87,6 +87,7 @@
     }
 
     _showJavacResult(r) {
+      if (r.skipped) return this._setJavacText('javac: preskočeno', '', r.reason);
       if (r.unavailable) return this.setJavacInfo({ available: false, reason: r.reason });
       if (r.error) return this._setJavacText('javac: greška', 'missing', r.error);
       if (r.stale) return this.setJavacInfo(this.javacInfo);

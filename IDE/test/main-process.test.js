@@ -224,6 +224,21 @@ test('electronAPI: pristup van otvorenog foldera je odbijen', async () => {
   await assert.rejects(api.checkJava(path.join(os.tmpdir(), 'Nesto.java')), /Pristup odbijen/);
 });
 
+test('electronAPI: preskače javac za predaju i blokira njeno pokretanje', async (t) => {
+  const directory = path.join(legacyProfile, 'pregledi', 'rad-1');
+  const file = path.join(directory, 'Main.java');
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(file, 'class Main {}');
+  t.mock.method(fakeElectron.dialog, 'showOpenDialog', async () => ({ canceled: false, filePaths: [directory] }));
+  const api = loadPreload();
+  await api.openFolderDialog();
+  assert.deepEqual(await api.checkJava(file), {
+    skipped: true,
+    reason: 'Provera kompajlerom je preskočena za kopiju predaje.',
+  });
+  await assert.rejects(api.runJava(file), /samo za pregled/);
+});
+
 test('IPC poruke sa strane adrese se odbijaju', async () => {
   const api = loadPreload({ senderUrl: 'https://napadac.example' });
   await assert.rejects(api.getAppInfo(), /nepoznatog izvora/);

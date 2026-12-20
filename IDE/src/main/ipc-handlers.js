@@ -351,7 +351,13 @@ function registerIpcHandlers(deps) {
   // ---- Java -----------------------------------------------------------------------
   handle('java:detect', (refresh) => toolchain.detect({ refresh: !!refresh }));
 
-  handle('java:check', (file) => toolchain.check(exam.assertCanRun(workspace.assertAllowed(file))));
+  handle('java:check', (file) => {
+    const target = exam.assertCanRead(workspace.assertAllowed(file));
+    if (exam.isReviewPath(target)) {
+      return { skipped: true, reason: 'Provera kompajlerom je preskočena za kopiju predaje.' };
+    }
+    return toolchain.check(exam.assertCanRun(target));
+  });
 
   handle('java:language', async (root, documents, file, method, position, options) => {
     const directory = workspace.assertAllowed(root);

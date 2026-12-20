@@ -294,10 +294,14 @@ class ExamPlatform {
     return path.join(profile, 'pregledi', 'lokalne-kopije');
   }
 
+  isReviewPath(target) {
+    return this.contains(path.join(this.dataPath(), 'pregledi'), target);
+  }
+
   assertCanRead(target) {
     if (this.contains(this.localReviewRoot(), target)) this.verifyRole('PROFESOR');
     if (this.isStudentReviewBlocked()
-        && (this.contains(path.join(this.dataPath(), 'pregledi'), target)
+        && (this.isReviewPath(target)
           || (this.contains(path.join(this.dataPath(), 'ispiti'), target)
             && (!this.active || !this.contains(this.active.directory, target))))) {
       throw new Error('Pregled predaja je dostupan posle završetka termina.');
@@ -310,7 +314,7 @@ class ExamPlatform {
         || this.active.finalizing || performance.now() >= this.active.deadline)) {
       throw new Error('Pokretanje ispitnog rada je dozvoljeno samo dok je ispit u toku.');
     }
-    if (this.contains(path.join(this.dataPath(), 'pregledi'), target)) {
+    if (this.isReviewPath(target)) {
       throw new Error('Ova kopija je dostupna samo za pregled.');
     }
     return target;
@@ -319,7 +323,7 @@ class ExamPlatform {
   assertCanWrite(target) {
     if (this.contains(this.localReviewRoot(), target)) return this.assertCanRead(target);
     if ((this.contains(path.join(this.dataPath(), 'ispiti'), target) && (!this.active || this.active.finalizing
-        || !this.contains(this.active.directory, target))) || this.contains(path.join(this.dataPath(), 'pregledi'), target)) {
+        || !this.contains(this.active.directory, target))) || this.isReviewPath(target)) {
       throw new Error('Ova kopija ispitnog rada je dostupna samo za čitanje.');
     }
     return target;
