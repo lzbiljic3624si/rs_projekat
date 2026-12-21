@@ -7,6 +7,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDateTime;
 
+/** Studentsko resenje: preuzimanje, predaja, status, poeni i GitHub revizije. */
 @Entity
 @Data
 @Table(name="rad", uniqueConstraints = {

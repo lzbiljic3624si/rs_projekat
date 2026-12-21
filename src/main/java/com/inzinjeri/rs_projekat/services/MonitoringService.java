@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+/** Brojevi preuzetih i predatih radova i status svakog studenta. */
 @Service
 @RequiredArgsConstructor
 public class MonitoringService {

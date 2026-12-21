@@ -33,6 +33,7 @@ import org.springframework.util.MultiValueMap;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/** REST ulaz za preuzimanje, predaju, filtriranje i ocenjivanje radova. */
 @RestController
 @RequestMapping("/api/rad")
 @RequiredArgsConstructor

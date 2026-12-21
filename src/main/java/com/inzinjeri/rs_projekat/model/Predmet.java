@@ -3,6 +3,7 @@ package com.inzinjeri.rs_projekat.model;
 import jakarta.persistence.*;
 import lombok.Data;
 
+/** Predmet koji povezuje rokove, termine, zadatke i nastavnika. */
 @Entity
 @Data
 @Table(name="predmet")

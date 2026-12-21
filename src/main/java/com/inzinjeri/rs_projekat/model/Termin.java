@@ -8,6 +8,7 @@ import org.hibernate.type.SqlTypes;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
+/** Vreme, ucionica i vrsta jednog polaganja. */
 @Entity
 @Data
 @Table(name="termin")

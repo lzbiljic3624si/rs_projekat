@@ -15,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
+/** Upis i prikaz komentara na tacnoj liniji studentskog koda. */
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -24,7 +25,7 @@ public class KomentarService {
     private final RadRepository radRepository;
     private final PristupService pristupService;
 
-    // Dodavanje komentara na rad
+    /** Nastavnik vezuje komentar za putanju fajla i broj linije. */
     public Komentar dodaj(
             Long radId,
             String tekstKomentara,
@@ -86,7 +87,7 @@ public class KomentarService {
         komentar.setBrojLinije(brojLinije);
     }
 
-    // Prikaz komentara za odredjeni rad
+    /** Student vidi samo komentare svog rada, nastavnik rada svog predmeta. */
     @Transactional(readOnly = true)
     public List<Komentar> zaRad(Long radId, Authentication auth) {
 

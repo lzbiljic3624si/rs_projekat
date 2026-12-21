@@ -32,6 +32,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
+/** cuvanje i oporavak nezavrsenog rada izmedju racunara. */
 @Service
 @RequiredArgsConstructor
 public class RadnaKopijaService {
@@ -45,6 +46,7 @@ public class RadnaKopijaService {
 
     public record Projekat(String revizija, byte[] arhiva) {}
 
+    /** Vraca poslednju radnu kopiju za nastavak na drugom racunaru. */
     @Transactional(readOnly = true)
     public Projekat preuzmi(Long id, Authentication auth) {
         Rad rad = radovi.findById(id).orElseThrow(() -> new ResourceNotFoundException("Rad ne postoji"));
@@ -63,6 +65,7 @@ public class RadnaKopijaService {
                 : github.starterArchive(zadatak.getGithubRepo(), rad.getIzvorniCommit(), zadatak.getGithubFolder()));
     }
 
+    /** Cuva automatske izmene uz proveru revizije. */
     @Transactional
     public String sacuvaj(Long id, String ocekivana, List<MultipartFile> files, List<String> paths,
                           Authentication auth) {

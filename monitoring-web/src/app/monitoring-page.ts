@@ -17,6 +17,7 @@ import { MonitoringDashboard } from './monitoring-dashboard';
 import { SuperadminRok } from './superadmin-rok';
 import { LoginResponse, loginUrl, MonitoringSession } from './monitoring-session';
 
+// Prijava nastavnika i ulaz u veb monitoring.
 @Component({
   selector: 'app-monitoring-page',
   imports: [FormField, MonitoringDashboard, SuperadminRok],
@@ -47,6 +48,7 @@ export class MonitoringPage {
     afterRenderEffect(() => this.naslovPrijave()?.nativeElement.focus());
   }
 
+  // Prijava nastavnika pre prikaza podataka o polaganju.
   protected prijavi(event: SubmitEvent) {
     event.preventDefault();
     if (!this.prijava().valid() || this.slanje()) return;

@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Data;
 import org.hibernate.mapping.ToOne;
 
+/** Objavljeni projekat koji student preuzima za svoju grupu. */
 @Entity
 @Data
 @Table(name="zadatak", uniqueConstraints = @UniqueConstraint(name = "uk_zadatak_github_folder",

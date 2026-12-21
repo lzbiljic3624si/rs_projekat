@@ -3,6 +3,7 @@ package com.inzinjeri.rs_projekat.model;
 import jakarta.persistence.*;
 import lombok.Data;
 
+/** Grupa studenata u okviru termina kojoj se dodeljuje zadatak. */
 @Entity
 @Data
 @Table(name="grupa")

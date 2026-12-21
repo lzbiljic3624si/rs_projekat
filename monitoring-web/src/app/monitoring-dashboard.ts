@@ -64,6 +64,7 @@ interface MonitoringResponse {
   studenti: StudentNaTerminu[];
 }
 
+// Nastavnicki pregled ucionice, termina i statusa studenata.
 @Component({
   selector: 'app-monitoring-dashboard',
   imports: [DatePipe, ExamPreparation, FormField, NazivRokaPipe, SkolskaGodinaPipe],
@@ -74,6 +75,7 @@ export class MonitoringDashboard {
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
 
+  // Izbor ucionice, predmeta, roka i termina koji nastavnik prati.
   protected readonly ucionice = httpResource<ImenovaniIzbor[]>(() => '/api/ucionice');
   private readonly zaduzenja = httpResource<{ predmet: ImenovaniIzbor }[]>(
     () => '/api/predaje-predmet/moji',
@@ -120,6 +122,7 @@ export class MonitoringDashboard {
     required(polja.vremePocetak);
     required(polja.vremeKraja);
   });
+  // REST podaci za izabrani termin: broj radova i status svakog studenta.
   protected readonly monitoring = httpResource<MonitoringResponse>(() => {
     const id = this.terminId();
     return id ? `/api/monitoring/termin/${id}` : undefined;
@@ -142,6 +145,7 @@ export class MonitoringDashboard {
     PREDAT: 'Predat',
     OCENJEN: 'Ocenjen',
   };
+  // Automatsko osvezavanje prikaza bez rucnog ucitavanja stranice.
   protected readonly osvezavanjeSekundi = 5;
 
   // Redosled table: prvo oni kojima treba pažnja, pa tok rada.
@@ -151,6 +155,7 @@ export class MonitoringDashboard {
     { kljuc: 'PREDAT', naziv: 'Predali' },
     { kljuc: 'OCENJEN', naziv: 'Ocenjeni' },
   ];
+  // Broji studente bez rada, u radu, sa predajom i sa ocenom.
   protected readonly grupe = computed(() => {
     const studenti = this.monitoring.hasValue() ? this.monitoring.value().studenti : [];
     return this.redosledGrupa.map((grupa) => ({
@@ -193,6 +198,7 @@ export class MonitoringDashboard {
 
   constructor() {
     afterNextRender(() => this.naslov().nativeElement.focus());
+    // Na svakih pet sekundi ponovo trazi status iz REST API-ja.
     effect((cleanup) => {
       if (!this.terminId()) return;
 
@@ -232,6 +238,7 @@ export class MonitoringDashboard {
     setTimeout(() => this.prvoPolje().nativeElement.focus());
   }
 
+  // Nastavnik moze da zakaze nov termin iz veb aplikacije.
   protected zakaziTermin(event: SubmitEvent) {
     event.preventDefault();
     const { rok } = this.izabrano();

@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
+/** Sacuvana radna verzija projekta za nastavak rada na drugom racunaru. */
 @Entity
 @Getter
 @NoArgsConstructor

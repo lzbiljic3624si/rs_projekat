@@ -37,6 +37,7 @@
   const groupName = (group) => [group.naziv, termName(group.termin)].filter(Boolean).join(' · ');
   const submitted = (work) => work.status === 'PREDAT' || work.status === 'OCENJEN';
 
+  // Ekran polaganja za studenta i ekran zadataka i ocenjivanja za nastavnika.
   VK.ExamView = class ExamView {
     constructor({ api, documents, editor, explorer, layout, monaco, run: runner }) {
       Object.assign(this, { api, documents, editor, explorer, layout, monaco, runner });
@@ -103,6 +104,7 @@
         this.render();
         this.api.examCloseReview(directory).catch((error) => this.message(VK.errorMessage(error), true));
       });
+      // Tajmer i periodično čuvanje rada tokom polaganja.
       setInterval(() => this.tick(), 1000);
       setInterval(() => this.autosave(), AUTOSAVE_MS);
       this.render();
@@ -165,6 +167,7 @@
       });
     }
 
+    // Forma za prijavu u IDE; email se unapred popunjava iz sistema.
     loginForm() {
       const email = el('input', { type: 'email', required: true, autocomplete: 'username', readonly: this.loginExpired,
         value: this.loginExpired ? this.account.email : this.identity.email || '' });
@@ -238,6 +241,7 @@
       if (teacher) await this.loadTeacherReview();
     }
 
+    // Ucitava termine i grupe za izabrani predmet i rok.
     async loadSchedule() {
       const { predmetId, rokId } = this.choice;
       this.terms = predmetId && rokId ? await this.get('/termini?predmetId=' + predmetId + '&rokId=' + rokId) : [];
@@ -341,6 +345,7 @@
       return el('section', { class: 'exam-section' }, [el('h3', { text: title }), ...content]);
     }
 
+    // Prikazuje podatke studenta preuzete iz naloga.
     studentFields() {
       const { ime, prezime, brIndeksa, godUpisa } = this.profile || {};
       return el('div', { class: 'exam-grid' }, [
@@ -351,6 +356,7 @@
       ]);
     }
 
+    // Student bira grupu, preuzima zadatak i vidi svoj aktivni rad.
     studentTools() {
       const group = this.choice.grupaId;
       const submissions = (this.works || []).filter(submitted);
@@ -390,6 +396,7 @@
       ]);
     }
 
+    // Prijavljuje studenta, proverava zadatak i zapocinje ili nastavlja rad.
     async openTask(serverCopy = false) {
       const group = this.choice.grupaId;
       const active = this.work;
@@ -444,6 +451,7 @@
       this.editor.updateOptions({ readOnly: Boolean(doc?.readOnly) || this.isReadOnly(doc?.path) });
     }
 
+    // Otvara strukturu preuzetog projekta u editoru.
     async openFolder(directory, name) {
       this.examRoots.add(directory);
       await this.explorer.setRoot(directory, name);
@@ -490,6 +498,7 @@
       }
     }
 
+    // Cuva radnu kopiju ili potvrdjuje konacnu predaju.
     async sync(final, poIsteku = false) {
       if (!this.work) return;
       try {
@@ -546,6 +555,7 @@
       return deadline - performance.now();
     }
 
+    // Tajmer prikazuje preostalo vreme do kraja termina.
     tick() {
       this.timer.hidden = !this.work;
       if (!this.work) {
@@ -584,6 +594,7 @@
       this.timer.classList.toggle('exam-urgent', examMs <= 300_000);
     }
 
+    // Nastavnik objavljuje zadatak, uredjuje spisak i bira radove.
     teacherTools() {
       const { grupaId, predmetId, rokId } = this.choice;
       const kolokvijum = this.terms?.find((term) => term.id === this.choice.terminId)?.vrsta === 'KOLOKVIJUM';
@@ -630,6 +641,7 @@
       return [results, publish, ...(kolokvijum ? [] : [roster])];
     }
 
+    // Ucitava zadatke i predaje prema izboru nastavnika.
     async loadTeacherReview() {
       const { predmetId, rokId, grupaId, terminId } = this.choice;
       this.assignments = this.results = null;
@@ -645,6 +657,7 @@
       this.results = works.filter(submitted);
     }
 
+    // Kriterijumi za pretragu i ZIP preuzimanje resenja.
     solutionFilters() {
       const { rokId, terminId, grupaId } = this.choice;
       return Object.fromEntries(Object.entries({ rokId, terminId, grupaId, ...this.filters }).filter(([, value]) => value));
@@ -662,6 +675,7 @@
       return field(label, input);
     }
 
+    // Nastavnik bira lokalni projekat i objavljuje ga grupi.
     publishForm(grupaId) {
       const input = el('input', { required: true, maxlength: 140 });
       return el('form', { class: 'exam-stack', onsubmit: (event) => {
@@ -677,6 +691,7 @@
       } }, [field('Naziv zadatka', input), el('button', { class: 'exam-button', type: 'submit', text: 'Izaberi folder i objavi' })]);
     }
 
+    // Unos spiska prijavljenih studenata po email adresama.
     rosterForm(predmetId, rokId) {
       const input = el('textarea', { rows: 3, required: true, placeholder: 'Jedna adresa po redu' });
       return el('form', { class: 'exam-stack', onsubmit: (event) => {
@@ -723,6 +738,7 @@
       await this.showReview({ rad: fresh, comments, directory }, fresh.zadatak.naziv + ' · ' + studentName(fresh.student));
     }
 
+    // Otvara studentsko resenje sa komentarima i poenima.
     async showReview(review, label) {
       this.closeCommentLine();
       this.review = review;
@@ -732,6 +748,7 @@
       this.body.scrollTop = 0;
     }
 
+    // Prikaz rada i dodeljenih poena studentu ili nastavniku.
     reviewSection() {
       const { rad, task } = this.review;
       if (task) return this.section('Početni zadatak', [
@@ -775,6 +792,7 @@
       this.markLines();
     }
 
+    // Komentar se unosi uz izabranu liniju koda.
     showCommentLine(line) {
       const { editor, monaco, review } = this;
       const doc = this.documents.active;
@@ -898,6 +916,7 @@
       });
     }
 
+    // Istice TODO mesta u zadatku i linije sa komentarima nastavnika.
     markLines() {
       const doc = this.documents.active;
       const file = relative(this.review?.directory, doc?.path);

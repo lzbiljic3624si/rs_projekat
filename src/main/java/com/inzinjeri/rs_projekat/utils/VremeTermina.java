@@ -4,6 +4,7 @@ import com.inzinjeri.rs_projekat.exceptions.ConflictException;
 import com.inzinjeri.rs_projekat.model.Termin;
 import java.time.LocalDateTime;
 
+/** Centralna vremenska pravila za pristup zadatku i predaju rada. */
 public final class VremeTermina {
     private VremeTermina() {}
 
@@ -28,6 +29,7 @@ public final class VremeTermina {
         }
     }
 
+    /** Preuzimanje je moguce tokom termina, najkasnije 30 minuta od pocetka. */
     public static void proveriPreuzimanje(Termin termin, LocalDateTime sada) {
         proveriUToku(termin, sada);
         if (sada.isAfter(pocetak(termin).plusMinutes(30))) {
@@ -35,6 +37,7 @@ public final class VremeTermina {
         }
     }
 
+    /** Predaja ima rok do pet minuta nakon kraja termina. */
     public static void proveriPredaju(Termin termin, LocalDateTime sada) {
         LocalDateTime pocetak = pocetak(termin);
         if (sada.isBefore(pocetak) || sada.isAfter(termin.getDatum().atTime(termin.getVremeKraj()).plusMinutes(5))) {

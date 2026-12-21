@@ -27,6 +27,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Locale;
 
+/** Objava zadatka i kontrola pristupa izvornom projektu. */
 @Service
 @RequiredArgsConstructor
 public class ZadatakService {
@@ -41,6 +42,7 @@ public class ZadatakService {
     private final GitHubService github;
     private final RokRepository rokRepository;
 
+    /** Nastavniku vraca zadatke izabranog predmeta, roka, termina i grupe. */
     @Transactional(readOnly = true)
     public List<ZadatakResponse> zaPregled(Long predmetId, Long rokId, Long grupaId, Long terminId) {
         return zadatakRepository.zaPregled(predmetId, rokId, grupaId, terminId)
@@ -92,6 +94,7 @@ public class ZadatakService {
         return zadatak;
     }
 
+    /** Nastavniku vraca zadatak, a studentu samo tokom dozvoljenog termina. */
     @Transactional
     public ZadatakResponse zaGrupu(Long grupaId, Authentication auth) {
         Grupa grupa = grupaRepository.findById(grupaId)
@@ -142,6 +145,7 @@ public class ZadatakService {
         return zadatakRepository.save(zadatak).getId();
     }
 
+    /** Objavljuje projekat i dodeljuje ga grupi u terminu. */
     @Transactional
     public Zadatak objavi(String naziv, Long grupaId, List<MultipartFile> files, List<String> paths,
                          Authentication auth) {
@@ -226,6 +230,7 @@ public class ZadatakService {
         return github.archive(zadatak.getGithubRepo(), zadatak.getGithubCommit(), zadatak.getGithubFolder());
     }
 
+    /** Stiti fajlove zadatka do pocetka termina i od neovlascenog citanja. */
     private Zadatak zaCitanjeFajlova(Long id, Authentication auth) {
         Zadatak zadatak = zadatakRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Zadatak ne postoji"));

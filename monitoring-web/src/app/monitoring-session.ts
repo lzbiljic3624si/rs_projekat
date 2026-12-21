@@ -11,6 +11,7 @@ export interface LoginResponse {
 
 export const loginUrl = '/api/auth/login';
 
+// Cuvanje sesije nastavnika i automatska odjava po isteku tokena.
 @Service()
 export class MonitoringSession {
   private readonly prijava = signal<LoginResponse | null>(null);
@@ -41,6 +42,7 @@ export class MonitoringSession {
   }
 }
 
+// Dodaje token svakom REST zahtevu veb aplikacije.
 export const authInterceptor: HttpInterceptorFn = (request, next) => {
   if (!request.url.startsWith('/api/') || request.url === loginUrl) return next(request);
 

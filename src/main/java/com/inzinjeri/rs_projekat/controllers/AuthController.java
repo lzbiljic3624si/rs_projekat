@@ -18,6 +18,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
+/** REST ulaz za prijavu i obnovu korisnicke sesije. */
 @RestController
 @AllArgsConstructor
 @RequestMapping(path = "/api/auth")

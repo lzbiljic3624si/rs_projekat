@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/** REST ulaz za komentare vezane za fajl i liniju rada. */
 @RestController
 @RequestMapping("/api/komentar")
 @RequiredArgsConstructor

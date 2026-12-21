@@ -3,6 +3,7 @@ package com.inzinjeri.rs_projekat.model;
 import jakarta.persistence.*;
 import lombok.Data;
 
+/** Podaci studenta i veza sa korisnickim nalogom. */
 @Entity
 @Data
 @Table(name="student")

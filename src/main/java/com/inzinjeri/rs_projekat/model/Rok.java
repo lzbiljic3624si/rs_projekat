@@ -7,6 +7,7 @@ import org.hibernate.type.SqlTypes;
 
 import java.time.LocalDate;
 
+/** Ispitni rok i datumi u kojima se organizuju polaganja. */
 @Entity
 @Data
 @Table(name="rok", uniqueConstraints = {

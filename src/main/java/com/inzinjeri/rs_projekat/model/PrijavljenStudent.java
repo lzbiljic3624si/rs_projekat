@@ -3,6 +3,7 @@ package com.inzinjeri.rs_projekat.model;
 import jakarta.persistence.*;
 import lombok.Data;
 
+/** Zapis da student ima pravo da polaze u predmetu, roku ili grupi. */
 @Entity
 @Data
 @Table(name="prijavljenStudent", uniqueConstraints = {

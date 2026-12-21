@@ -49,6 +49,7 @@ const preskoceniFolderi = new Set([
 ]);
 const MiB = 1024 * 1024;
 
+// Priprema polaganja: grupa, projekat i spisak prijavljenih.
 @Component({
   selector: 'app-exam-preparation',
   imports: [FormField],
@@ -124,6 +125,7 @@ export class ExamPreparation {
     this.potvrda.set('');
   }
 
+  // Ucitava lokalni projekat koji ce postati zadatak grupe.
   protected izaberiFolder(lista: FileList | null) {
     this.folder.set(null);
     this.greskaFoldera.set('');
@@ -166,6 +168,7 @@ export class ExamPreparation {
       this.podaci.update((podaci) => ({ ...podaci, naslov: naziv }));
   }
 
+  // Dodaje grupu u izabrani termin polaganja.
   protected dodajGrupu(event: SubmitEvent) {
     event.preventDefault();
     const naziv = this.podaci().grupa.trim();
@@ -182,6 +185,7 @@ export class ExamPreparation {
     );
   }
 
+  // Povezuje GitHub repozitorijum sa ispitnim rokom.
   protected poveziRepo(event: SubmitEvent) {
     event.preventDefault();
     if (!this.rok.hasValue() || this.repo()) return;
@@ -207,6 +211,7 @@ export class ExamPreparation {
     );
   }
 
+  // Nastavnik objavljuje pripremljeni projekat za grupu.
   protected objavi(event: SubmitEvent, izbor: HTMLInputElement) {
     event.preventDefault();
     const grupa = this.grupa();
@@ -242,6 +247,7 @@ export class ExamPreparation {
     );
   }
 
+  // Dodaje studente na spisak za polaganje.
   protected dodajStudente(event: SubmitEvent) {
     event.preventDefault();
     const emailovi = [

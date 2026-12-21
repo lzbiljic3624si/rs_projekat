@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
+/** Automatsko zakljucivanje radova po zavrsetku termina. */
 @Component
 @RequiredArgsConstructor
 @Slf4j

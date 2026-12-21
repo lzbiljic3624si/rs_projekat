@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/** REST ulaz za podatke veb monitoringa jednog termina. */
 @RestController
 @RequestMapping("/api/monitoring")
 @RequiredArgsConstructor

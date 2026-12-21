@@ -26,6 +26,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.ArrayList;
 
+/** Zivotni ciklus rada: preuzimanje, cuvanje, predaja i ocenjivanje. */
 @Service
 @RequiredArgsConstructor
 public class RadService {
@@ -52,6 +53,7 @@ public class RadService {
         }
     }
 
+    /** Filtrira radove po predmetu, roku, terminu, grupi, ucionici i studentu. */
     @Transactional(readOnly = true)
     public List<Rad> zaPredmet(Long predmetId, StatusRada status, Long grupaId, Long terminId,
                               Long zadatakId, DodatniFilteri filteri, Authentication auth) {
@@ -68,6 +70,7 @@ public class RadService {
         return rad;
     }
 
+    /** Rad sme da vidi njegov student ili nastavnik predmeta. */
     private void proveriPristupRadu(Rad rad, Authentication auth) {
         boolean vlasnik = auth.getAuthorities().stream().anyMatch(a -> "ROLE_STUDENT".equals(a.getAuthority()))
                 && rad.getStudent() != null && auth.getName().equals(rad.getStudent().getEmail());
@@ -111,6 +114,7 @@ public class RadService {
                 .orElseThrow(() -> new ResourceNotFoundException("Rad ne postoji"));
     }
 
+    /** Student dobija samo sopstvene radove i njihove poene. */
     @Transactional(readOnly = true)
     public List<Rad> moj(Authentication auth) {
         return radRepository.getRadByStudentEmail(auth.getName());
@@ -123,6 +127,7 @@ public class RadService {
         return radRepository.findByPredmetIdAndStatus(predmetId, StatusRada.PREDAT);
     }
 
+    /** Pakuje izabrane radove za nastavnicko preuzimanje. */
     @Transactional(readOnly = true)
     public byte[] arhivaPredmeta(Long predmetId, StatusRada status, Long grupaId, Long terminId, Long zadatakId,  Authentication auth) {
         return arhivaPredmeta(predmetId, status, grupaId, terminId, zadatakId, new DodatniFilteri(null, null, null), auth);
@@ -173,6 +178,7 @@ public class RadService {
         return github.archiveMany(izvori);
     }
 
+    /** Nastavnik dodeljuje poene predatom radu. */
     @Transactional
     public Rad oceni (Long radId, OcenaRadaRequest request, Authentication auth){
         Rad rad = radZaIzmenu(radId);
@@ -223,6 +229,7 @@ public class RadService {
         return predaj(radId, files, paths, revizija, false, auth);
     }
 
+    /** Zavrsna predaja proverava termin i belezi vreme predaje. */
     @Transactional
     public Rad predaj(Long radId, List<MultipartFile> files, List<String> paths, String revizija, boolean poIsteku,
                       Authentication auth) {
@@ -255,6 +262,7 @@ public class RadService {
         return zakljuciPredaju(rad, commit, sada);
     }
 
+    /** Posle isteka potvrdjuje poslednju sacuvanu verziju nepredatog rada. */
     @Transactional
     public void predajIstekli(Long radId) {
         Rad rad = radRepository.findByIdZaIzmenu(radId).orElse(null);
@@ -312,6 +320,7 @@ public class RadService {
         return preuzmiInterno(zadatakId, auth, false).getId();
     }
 
+    /** Student zapocinje rad; belezi se vreme preuzimanja zadatka. */
     @Transactional
     public PocetakRada zapocni(Long zadatakId, Authentication auth) {
         Rad rad = preuzmiInterno(zadatakId, auth, true);
@@ -323,6 +332,7 @@ public class RadService {
                 kraj.plusMinutes(5).toInstant(), clock.instant());
     }
 
+    /** Proverava pravo polaganja i termin, pa otvara rad ili nastavlja postojeci. */
     private Rad preuzmiInterno(Long zadatakId, Authentication auth, boolean oporavak){
         Student student = studentRepository.pronadjiPoEmailu(auth.getName())
                 .orElseThrow(() -> new ForbiddenException("Prijavljeni korisnik nije student"));

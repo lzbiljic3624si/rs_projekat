@@ -473,6 +473,7 @@ h1[tabindex='-1']:focus {
   }
 }
 
+/* Prilagodjava monitoring ekranu mobilnog telefona. */
 @media (max-width: 575px) {
   h1 {
     font-size: 1.625rem;

@@ -46,6 +46,7 @@ import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 
+/** Pravila pristupa REST endpointima i provera korisnickog tokena. */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
@@ -54,6 +55,7 @@ public class SecurityConfig {
 
     public static final String CLAIM_ULOGA = "uloga";
 
+    /** Mapa REST ruta: javna prijava, profesorske izmene i autenticirani zahtevi. */
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
             ObjectProvider<KorisnikRepository> korisnici) throws Exception {
@@ -101,6 +103,7 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /** Token vezuje za postojeci nalog i njegovu trenutnu ulogu iz baze. */
     private Converter<Jwt, AbstractAuthenticationToken> jwtAuthenticationConverter(
             ObjectProvider<KorisnikRepository> korisnici) {
         JwtGrantedAuthoritiesConverter authorities =

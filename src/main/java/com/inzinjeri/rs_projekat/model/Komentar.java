@@ -9,6 +9,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 
+/** Komentar nastavnika vezan za fajl i liniju studentskog resenja. */
 @Entity
 @Getter
 @Setter

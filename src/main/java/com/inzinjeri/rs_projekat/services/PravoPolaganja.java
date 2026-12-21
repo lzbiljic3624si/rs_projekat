@@ -9,6 +9,7 @@ import com.inzinjeri.rs_projekat.repositories.RadRepository;
 
 import java.time.LocalDateTime;
 
+/** Zajednicka provera da li student sme da polaze i cita radove. */
 final class PravoPolaganja {
     private PravoPolaganja() {}
 
@@ -18,6 +19,7 @@ final class PravoPolaganja {
         }
     }
 
+    /** Za ispit trazi prijavu na spisku; kolokvijum ne koristi ispitni spisak. */
     static boolean ima(PrijavljenStudentRepository prijave, Long studentId, Grupa grupa) {
         Termin termin = grupa == null ? null : grupa.getTermin();
         if (termin == null || termin.getPredmet() == null || termin.getRok() == null) return false;

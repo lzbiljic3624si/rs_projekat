@@ -33,6 +33,7 @@ function projectPath(value) {
   return value;
 }
 
+// Cita studentski nalog iz operativnog sistema za popunjavanje prijave.
 async function initialIdentity() {
   const configured = process.env.VIMKOD_EMAIL || process.env.USERPRINCIPALNAME || process.env.EMAIL;
   if (configured) return { email: configured };
@@ -145,6 +146,7 @@ function fingerprint(files) {
   return hash.digest('hex');
 }
 
+// Veza IDE-a sa REST API-jem i lokalnim projektima za polaganje.
 class ExamPlatform {
   constructor({ workspace, dataPath, fetcher = globalThis.fetch }) {
     this.workspace = workspace;
@@ -231,6 +233,7 @@ class ExamPlatform {
     this.base = url.href.replace(/\/$/, '');
   }
 
+  // Prijavljuje studenta ili nastavnika na REST API.
   async login(email, lozinka, resume = false) {
     this.configureBase();
     const response = await this.api('/auth/login', { method: 'POST', body: { email, lozinka }, token: null });
@@ -298,6 +301,7 @@ class ExamPlatform {
     return this.contains(path.join(this.dataPath(), 'pregledi'), target);
   }
 
+  // Sprecava studenta da cita tudje radove tokom polaganja.
   assertCanRead(target) {
     if (this.contains(this.localReviewRoot(), target)) this.verifyRole('PROFESOR');
     if (this.isStudentReviewBlocked()
@@ -329,6 +333,7 @@ class ExamPlatform {
     return target;
   }
 
+  // Pravi novu Java datoteku u aktivnom studentskom radu.
   async newSource() {
     if (!this.active) throw new Error('Prvo započnite ispit.');
     const directory = this.assertCanRun(this.active.directory);
@@ -344,6 +349,7 @@ class ExamPlatform {
     }
   }
 
+  // Preuzima zadatak ili radnu kopiju i otvara projekat lokalno.
   async prepare(zadatakId, serverCopy) {
     this.verifyRole('STUDENT');
     if (this.pending) throw new Error('Sačekajte završetak slanja.');
@@ -390,6 +396,7 @@ class ExamPlatform {
     return { ...attempt, directory, preostaloTermina: remaining - elapsed, preostaloPredaje: grace - elapsed };
   }
 
+  // Salje radnu verziju ili zavrsnu predaju na platformu.
   async sync(final, poIsteku = false) {
     this.verifyRole('STUDENT');
     if (this.pending || !this.active) throw new Error('Prvo otvorite rad i sačekajte prethodno slanje.');
@@ -458,6 +465,7 @@ class ExamPlatform {
     }
   }
 
+  // Nastavnik salje pripremljeni projekat kao zadatak.
   async publish(naziv, grupaId, folder) {
     this.verifyRole('PROFESOR');
     const directory = await fs.realpath(folder);
@@ -474,6 +482,7 @@ class ExamPlatform {
     return response.json();
   }
 
+  // Preuzima studentski rad za pregled u editoru.
   async review(itemId, task) {
     if (!this.session) throw new Error('Prvo se prijavite.');
     if (task) this.verifyRole('PROFESOR');
@@ -527,6 +536,7 @@ class ExamPlatform {
     if (this.reviewSnapshot?.directory === directory) this.reviewSnapshot = null;
   }
 
+  // Filtrira i preuzima vise studentskih resenja.
   async download(predmetId, filters, destination) {
     this.verifyRole('PROFESOR');
     const query = new URLSearchParams();

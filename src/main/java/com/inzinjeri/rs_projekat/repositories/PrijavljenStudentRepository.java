@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 
+/** Baza spiskova prijavljenih za predmet, rok i grupu. */
 public interface PrijavljenStudentRepository extends JpaRepository<PrijavljenStudent, Long> {
     @Query("select ps from PrijavljenStudent ps where ps.student.email = :emailStudenta")
     List<PrijavljenStudent> getStudentByEmail (

@@ -18,6 +18,7 @@ import java.util.List;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
+/** Povezuje predmet, rok, ucionicu, termin i grupu u raspored polaganja. */
 @Service
 @RequiredArgsConstructor
 public class RasporedService {
@@ -190,6 +191,7 @@ public class RasporedService {
         return ucionicaRepository.save(ucionica).getId();
     }
 
+    /** Zakazuje termin polaganja za predmet, rok i ucionicu. */
     @Transactional
     public Long dodajTermin(TerminRequest request, Authentication auth) {
         return terminRepository.save(pripremiTermin(request, auth, null)).getId();
@@ -268,6 +270,7 @@ public class RasporedService {
                 .orElseThrow(() -> new ResourceNotFoundException("Rok ne postoji"));
     }
 
+    /** Formira grupu u izabranom terminu. */
     @Transactional
     public Long dodajGrupu(GrupaRequest request, Authentication auth) {
         Termin termin = terminRepository.findById(request.getTerminId())

@@ -31,6 +31,7 @@ import java.util.stream.Collectors;
 import java.time.Clock;
 import java.time.LocalDateTime;
 
+/** Spisak prijavljenih i pravila za prijavu ili odjavu studenta. */
 @Service
 @RequiredArgsConstructor
 public class PrijavaService {
@@ -120,6 +121,7 @@ public class PrijavaService {
         prijavljanStudentRepository.delete(prijava);
     }
 
+    /** Student bira grupu; ovde se proverava spisak prijavljenih. */
     @Transactional(readOnly = true)
     public Long prijaviSe(Long grupaId, Authentication auth) {
         Grupa grupa = grupaRepository.findById(grupaId)
@@ -142,6 +144,7 @@ public class PrijavaService {
                 .orElseThrow(() -> new ForbiddenException("Student nije na spisku za ovaj predmet i rok"));
     }
 
+    /** Nastavniku prikazuje jedinstven spisak prijavljenih za predmet i rok. */
     @Transactional(readOnly = true)
     public List<PrijavljenStudent> spisakZaPredmetIRok(Long predmetId, Long rokId, Authentication auth) {
         proveriProfesora(auth, predmetId);
@@ -160,6 +163,7 @@ public class PrijavaService {
         return List.copyOf(spisak.values());
     }
 
+    /** Nastavnik unosi spisak studenata za predmet i rok. */
     @Transactional
     public List<PrijavljenStudent> dodajNaSpisakPredmeta(Long predmetId, Long rokId,
             List<String> emailovi, Authentication auth) {
@@ -187,6 +191,7 @@ public class PrijavaService {
         return spisakZaPredmetIRok(predmetId, rokId, auth);
     }
 
+    /** Nastavnik unosi studente direktno u grupu polaganja. */
     @Transactional
     public List<PrijavljenStudent> dodajNaSpisak(Long grupaId, List<String> emailovi, Authentication auth) {
         Grupa grupa = grupaRepository.findByIdZaIzmenu(grupaId)

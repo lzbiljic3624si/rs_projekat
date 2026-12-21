@@ -28,6 +28,7 @@ import org.springframework.util.MultiValueMap;
 import java.util.List;
 import java.util.Optional;
 
+/** REST ulaz za objavu i preuzimanje projektnog zadatka. */
 @RestController
 @RequestMapping("/api/zadaci")
 @RequiredArgsConstructor

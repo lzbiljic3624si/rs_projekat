@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.time.LocalDate;
 import java.time.LocalTime;
 
+/** Baza radova: pretraga, statusi i zastita upisa pri istovremenoj predaji. */
 public interface RadRepository extends JpaRepository<Rad, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from Rad r where r.id = :id")

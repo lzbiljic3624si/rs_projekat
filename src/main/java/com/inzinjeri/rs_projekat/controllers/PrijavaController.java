@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/** REST ulaz za spiskove i prijavu studenata na polaganje. */
 @RestController
 @RequestMapping("/api/prijave")
 @RequiredArgsConstructor

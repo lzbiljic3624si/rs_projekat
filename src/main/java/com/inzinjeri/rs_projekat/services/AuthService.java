@@ -29,6 +29,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
 
+/** Prijava, obnova sesije i izdavanje tokena za korisnicke uloge. */
 @Service
 @RequiredArgsConstructor
 public class AuthService {
@@ -76,6 +77,7 @@ public class AuthService {
         korisnikRepository.save(korisnik);
     }
 
+    /** Proverava lozinku i izdaje token za studenta ili nastavnika. */
     @Transactional(readOnly = true)
     public Prijava login(String email, String lozinka) {
 

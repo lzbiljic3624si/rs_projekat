@@ -33,6 +33,7 @@
     '',
   ].join('\n');
 
+  // Otvara, menja i cuva fajlove projekta u Monaco editoru.
   VK.Documents = class Documents extends VK.Emitter {
     constructor({ monaco, editor, api }) {
       super();

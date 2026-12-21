@@ -36,6 +36,7 @@ import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
+/** Citanje i cuvanje projekata i resenja u GitHub repozitorijumu. */
 @Service
 public class GitHubService {
     private static final int MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
