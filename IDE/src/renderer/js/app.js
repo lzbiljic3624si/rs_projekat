@@ -128,6 +128,10 @@
       api.setDirty(documents.anyDirty()); // main proces pita pre zatvaranja prozora
     };
     for (const event of ['activated', 'dirty-changed', 'closed', 'renamed']) documents.on(event, updateChrome);
+    explorer.on('root-changed', () => {
+      const left = documents.closeOutside(explorer.root.path);
+      if (left.length) VK.toast(`Ostali su otvoreni zbog nesačuvanih izmena: ${left.map((doc) => doc.name).join(', ')}`, 'warning', 6000);
+    });
     documents.on('saved', (doc, { silent } = {}) => !silent && VK.toast(`Sačuvano: ${doc.name}`, 'success', 1600));
 
     VK.$('loading').hidden = true;

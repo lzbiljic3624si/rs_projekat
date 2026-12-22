@@ -213,6 +213,11 @@
       doc.model.dispose();
       return true;
     }
+
+    /** Zatvara tabove van foldera. Vraća one koji ostaju zbog nesačuvanih izmena. */
+    closeOutside(root) {
+      return [...this.docs].filter((doc) => !VK.isInside(doc.path, root) && !this.close(doc));
+    }
   };
 
   /** Javna klasa mora da se zove kao fajl, pa predlažemo ime po klasi iz koda. */

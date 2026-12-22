@@ -325,6 +325,11 @@ class ExamPlatform {
     return target;
   }
 
+  // Profesor pokreće program i iz pregleda. Terminal i dalje koristi strožu proveru assertCanRun.
+  assertCanRunProgram(target) {
+    return this.isReviewPath(target) && this.session?.uloga === 'PROFESOR' ? target : this.assertCanRun(target);
+  }
+
   assertCanWrite(target) {
     if (this.contains(this.localReviewRoot(), target)) return this.assertCanRead(target);
     if ((this.contains(path.join(this.dataPath(), 'ispiti'), target) && (!this.active || this.active.finalizing

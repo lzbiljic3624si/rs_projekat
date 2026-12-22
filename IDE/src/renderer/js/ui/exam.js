@@ -35,6 +35,13 @@
   const termName = (term) => [term.vrsta === 'KOLOKVIJUM' ? 'Kolokvijum' : 'Ispit', term.datum,
     term.vremePocetka?.slice(0, 5), term.ucionica?.naziv].filter(Boolean).join(' · ');
   const groupName = (group) => [group.naziv, termName(group.termin)].filter(Boolean).join(' · ');
+  // Rok je aktivan samo ako su mu uneta oba datuma. Prvi je onaj koji je poslednji počeo.
+  const activePeriods = (periods) => {
+    const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Belgrade' });
+    return periods
+      .filter(({ datumPocetka, datumKraja }) => datumPocetka && datumKraja && datumPocetka <= today && today <= datumKraja)
+      .sort((a, b) => b.datumPocetka.localeCompare(a.datumPocetka));
+  };
   const submitted = (work) => work.status === 'PREDAT' || work.status === 'OCENJEN';
 
   // Ekran polaganja za studenta i ekran zadataka i ocenjivanja za nastavnika.
@@ -220,31 +227,38 @@
           : Promise.all([this.get('/prijave/moje'), this.get('/rad/moj')]),
       ]);
       this.periods = periods;
+      const active = activePeriods(periods);
       this.subjects = teacher ? subjects.map(({ predmet }) => predmet) : subjects;
       if (teacher) {
         [this.rooms, this.students] = data;
         if (!this.subjects.some((subject) => subject.id === this.choice.predmetId)) {
-          this.choice = { predmetId: this.subjects.length === 1 ? this.subjects[0].id : undefined };
-          this.roster = null;
+          this.choice = { predmetId: this.subjects.length === 1 ? this.subjects[0].id : undefined, rokId: active[0]?.id };
         }
       } else {
         const [registrations, works] = data;
         this.works = works;
-        const prijava = registrations.find((item) => item.grupa?.termin || item.predmet && item.rok);
+        const valid = registrations.filter((item) => item.grupa?.termin || item.predmet && item.rok);
+        const prijava = active.length
+          ? valid.find((item) => active.some(({ id }) => id === (item.grupa?.termin?.rok || item.rok)?.id))
+          : valid[0];
         if (!this.choice.predmetId && prijava) {
           const { termin } = prijava.grupa || {};
           this.choice = { predmetId: termin?.predmet?.id || prijava.predmet?.id,
             rokId: termin?.rok?.id || prijava.rok?.id, terminId: termin?.id };
         }
+        this.choice.rokId ||= active[0]?.id;
       }
       await this.loadSchedule();
       if (teacher) await this.loadTeacherReview();
     }
 
-    // Ucitava termine i grupe za izabrani predmet i rok.
+    // Ucitava termine i grupe za izabrani predmet i rok. Nastavnik bez izabranog roka dobija sve rokove.
     async loadSchedule() {
       const { predmetId, rokId } = this.choice;
-      this.terms = predmetId && rokId ? await this.get('/termini?predmetId=' + predmetId + '&rokId=' + rokId) : [];
+      const periodIds = rokId ? [rokId] : this.account.uloga === 'PROFESOR' ? this.periods.map(({ id }) => id) : [];
+      this.terms = predmetId ? (await Promise.all(periodIds.map((id) =>
+        this.get('/termini?predmetId=' + predmetId + '&rokId=' + id)))).flat() : [];
+      if (!rokId) this.terms.sort((a, b) => b.datum.localeCompare(a.datum));
       if (!this.terms.some((term) => term.id === this.choice.terminId)) delete this.choice.terminId;
       const { terminId } = this.choice;
       const terms = terminId ? this.terms.filter((term) => term.id === terminId)
@@ -257,7 +271,7 @@
       const teacher = this.account.uloga === 'PROFESOR';
       const controls = [
         ['Predmet', 'predmetId', this.subjects || [], (s) => s.naziv],
-        ['Ispitni rok', 'rokId', this.periods || [], periodName],
+        ['Ispitni rok', 'rokId', this.periods || [], periodName, teacher ? 'Svi rokovi' : undefined],
         ['Termin', 'terminId', this.terms || [], termName, teacher ? 'Svi termini' : 'Izaberite termin'],
         ['Grupa', 'grupaId', this.groups || [], teacher && !this.choice.terminId ? groupName : (s) => s.naziv,
           teacher ? 'Sve grupe' : 'Izaberite grupu'],
@@ -270,7 +284,6 @@
           for (const [, child] of controls.slice(index + 1)) {
             if (child !== 'rokId') delete this.choice[child];
           }
-          this.roster = null;
           this.results = null;
           this.assignments = null;
           if (key === 'predmetId' || key === 'rokId') this.terms = [];
@@ -332,7 +345,7 @@
       this.works = [];
       this.choice = {};
       this.filters = {};
-      this.subjects = this.periods = this.terms = this.groups = this.roster = this.results = this.assignments = null;
+      this.subjects = this.periods = this.terms = this.groups = this.results = this.assignments = null;
       $('exam-title').textContent = 'Ispit';
       this.updateEditorReadOnly();
       this.tick();
@@ -382,6 +395,7 @@
         local,
         el('div', { class: 'exam-actions' }, [
           this.button('Pošalji radnu kopiju', () => this.sync(false)),
+          this.button('Otvori folder rada', () => this.openFolder(this.work.directory, this.work.rad.zadatak.naziv)),
           el('button', { type: 'button', class: 'exam-button exam-primary', text: 'Predaj rad', onclick: () => {
             if (this.finalRequested || !window.confirm('Predati trenutnu verziju rada? Predaja je konačna.')) return;
             this.finalRequested = true;
@@ -593,27 +607,13 @@
       this.timer.classList.toggle('exam-urgent', examMs <= 300_000);
     }
 
-    // Nastavnik objavljuje zadatak, uredjuje spisak i bira radove.
+    // Nastavnik objavljuje zadatak i bira radove.
     teacherTools() {
-      const { grupaId, predmetId, rokId } = this.choice;
-      const kolokvijum = this.terms?.find((term) => term.id === this.choice.terminId)?.vrsta === 'KOLOKVIJUM';
-      const roster = this.section('Spisak studenata za predmet i rok', predmetId && rokId ? [
-        this.rosterForm(predmetId, rokId),
-        this.button('Prikaži spisak', () => this.loadRoster(predmetId, rokId)),
-        this.roster && el('ul', { class: 'exam-list' }, this.roster.length
-          ? this.roster.map(({ id, student }) => el('li', {}, [
-            el('span', { text: studentName(student) + ' · ' + student.email }),
-            this.button('Ukloni', async () => {
-              await this.delete('/prijave/delete/' + id);
-              await this.loadRoster(predmetId, rokId);
-            }),
-          ]))
-          : [el('li', { text: 'Spisak je prazan.' })]),
-      ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet i ispitni rok.' })]);
+      const { grupaId, predmetId } = this.choice;
       const publish = this.section('Objava zadatka', grupaId ? [this.publishForm(grupaId)]
         : [el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za objavu.' })]);
       const worksByTask = Map.groupBy(this.results || [], (rad) => rad.zadatak.id);
-      const results = this.section('Zadaci i predati radovi', predmetId && rokId ? [
+      const results = this.section('Zadaci i predati radovi', predmetId ? [
         el('div', { class: 'exam-grid' }, [
           this.filter('Učionica', 'ucionicaId', this.rooms || [], (room) => room.naziv),
           this.filter('Student', 'studentId', this.students || [], studentName),
@@ -627,32 +627,34 @@
             el('div', { class: 'exam-row' }, [
               el('span', {}, [
                 el('strong', { text: task.naziv }),
-                el('small', { text: groupName(task.grupa) }),
+                el('small', { text: [groupName(task.grupa), task.grupa.termin?.rok && periodName(task.grupa.termin.rok)].filter(Boolean).join(' · ') }),
               ]),
-              task.githubCommit && this.button('Otvori zadatak', () => this.openAssignment(task)),
+              task.githubCommit ? this.button('Otvori zadatak', () => this.openAssignment(task))
+                : el('small', { text: 'Fajlovi nisu objavljeni' }),
             ]),
             ...works.map((rad) => this.workRow(rad)),
             !works.length && el('p', { class: 'exam-detail', text: 'Nema predatih radova za izabrane filtere.' }),
           ]);
         }),
         this.assignments?.length === 0 && el('p', { class: 'exam-detail', text: 'Nema zadataka za izabrane filtere.' }),
-      ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet i ispitni rok.' })]);
-      return [results, publish, ...(kolokvijum ? [] : [roster])];
+      ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet.' })]);
+      return [results, publish];
     }
 
     // Ucitava zadatke i predaje prema izboru nastavnika.
     async loadTeacherReview() {
       const { predmetId, rokId, grupaId, terminId } = this.choice;
       this.assignments = this.results = null;
-      if (!predmetId || !rokId) return;
-      const query = new URLSearchParams({ rokId });
+      if (!predmetId) return;
+      const query = new URLSearchParams();
       if (grupaId) query.set('grupaId', grupaId);
       if (terminId) query.set('terminId', terminId);
+      const periodIds = rokId ? [rokId] : [...new Set(this.terms.map(({ rok }) => rok.id))];
       const [tasks, works] = await Promise.all([
-        this.get('/zadaci/predmet/' + predmetId + '?' + query),
+        Promise.all(periodIds.map((id) => this.get('/zadaci/predmet/' + predmetId + '?rokId=' + id + '&' + query))),
         this.get('/rad/predmet/' + predmetId + '?' + new URLSearchParams(this.solutionFilters())),
       ]);
-      this.assignments = tasks;
+      this.assignments = tasks.flat();
       this.results = works.filter(submitted);
     }
 
@@ -688,26 +690,6 @@
           }
         });
       } }, [field('Naziv zadatka', input), el('button', { class: 'exam-button', type: 'submit', text: 'Izaberi folder i objavi' })]);
-    }
-
-    // Unos spiska prijavljenih studenata po email adresama.
-    rosterForm(predmetId, rokId) {
-      const input = el('textarea', { rows: 3, required: true, placeholder: 'Jedna adresa po redu' });
-      return el('form', { class: 'exam-stack', onsubmit: (event) => {
-        event.preventDefault();
-        this.run(async () => {
-          this.roster = await this.post('/prijave/predmet/' + predmetId + '/rok/' + rokId + '/spisak', {
-            emailovi: [...new Set(input.value.trim().split(/[\s,;]+/).filter(Boolean))],
-          });
-          this.render();
-          this.message('Spisak je sačuvan.');
-        });
-      } }, [field('E-pošta studenata', input), el('button', { class: 'exam-button', type: 'submit', text: 'Dodaj na spisak' })]);
-    }
-
-    async loadRoster(predmetId, rokId) {
-      this.roster = await this.get('/prijave/predmet/' + predmetId + '/rok/' + rokId);
-      this.render();
     }
 
     workRow(rad) {

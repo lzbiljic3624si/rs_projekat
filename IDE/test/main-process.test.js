@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
+const http = require('node:http');
 const Module = require('node:module');
 const { EventEmitter } = require('node:events');
 const { pathToFileURL } = require('node:url');
@@ -237,6 +238,54 @@ test('electronAPI: preskače javac za predaju i blokira njeno pokretanje', async
     reason: 'Provera kompajlerom je preskočena za kopiju predaje.',
   });
   await assert.rejects(api.runJava(file), /samo za pregled/);
+});
+
+test('electronAPI: profesor pokreće program iz pregleda uz jednu potvrdu, bez terminala', async (t) => {
+  const directory = path.join(legacyProfile, 'pregledi', 'rad-2');
+  const file = path.join(directory, 'main.js');
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(file, "console.log('iz pregleda');");
+  const server = http.createServer((request, response) => response
+    .writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ token: 't', uloga: 'PROFESOR' })));
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const previousUrl = process.env.VIMKOD_API_URL;
+  process.env.VIMKOD_API_URL = `http://127.0.0.1:${server.address().port}`;
+  const api = loadPreload();
+  t.after(async () => {
+    await api.examLogout();
+    if (previousUrl === undefined) delete process.env.VIMKOD_API_URL; else process.env.VIMKOD_API_URL = previousUrl;
+    server.closeAllConnections();
+    server.close();
+  });
+  t.mock.method(fakeElectron.dialog, 'showOpenDialog', async () => ({ canceled: false, filePaths: [directory] }));
+  let answer = 1;
+  const confirm = t.mock.method(fakeElectron.dialog, 'showMessageBoxSync', () => answer);
+  await api.openFolderDialog();
+  await assert.rejects(api.runProgram(file), /samo za pregled/);
+  assert.equal(confirm.mock.callCount(), 0);
+
+  await api.examLogin('profesor@example.test', 'lozinka', false);
+  await assert.rejects(api.runProgram(file), /otkazano/);
+  answer = 0;
+  const run = async () => {
+    const events = [];
+    let off;
+    const done = new Promise((resolve) => {
+      off = api.onRunEvent((event) => {
+        events.push(event);
+        if (event.type === 'exit') resolve();
+      });
+    });
+    await api.runProgram(file);
+    await done;
+    off();
+    return events.filter((event) => event.type === 'output').flatMap((event) => event.segments).map(({ text }) => text).join('');
+  };
+  assert.match(await run(), /iz pregleda/);
+  assert.match(await run(), /iz pregleda/);
+  assert.equal(confirm.mock.callCount(), 2, 'jedno odbijanje i jedna potvrda za oba pokretanja');
+  await assert.rejects(api.startTerminal(directory, 80, 24), /samo za pregled/);
+  await assert.rejects(api.writeFile(file, 'izmena'), /samo za čitanje/);
 });
 
 test('IPC poruke sa strane adrese se odbijaju', async () => {

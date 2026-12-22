@@ -81,7 +81,7 @@ function registerIpcHandlers(deps) {
     if (stoppingTerminal || (terminalDirectory && exam.contains(work.directory, terminalDirectory))) return stopTerminal();
   }
 
-  const assertRun = (file) => exam.assertCanRun(workspace.assertAllowed(file));
+  const assertRun = (file) => exam.assertCanRunProgram(workspace.assertAllowed(file));
   const assertProjectFile = (file) => {
     assertRun(file);
     assertRun(realpathSync(file));
@@ -380,6 +380,27 @@ function registerIpcHandlers(deps) {
     }
   }, terminalSender);
 
+  // Studentski kod se izvršava sa pravima profesora, pa se svaki pregled potvrđuje pre prvog pokretanja.
+  const confirmedReviews = new Set();
+  const confirmReviewRun = (target) => {
+    if (!exam.isReviewPath(target) || exam.contains(exam.localReviewRoot(), target)) return;
+    const reviews = path.join(exam.dataPath(), 'pregledi');
+    const review = path.relative(reviews, target).split(path.sep)[0];
+    if (confirmedReviews.has(review)) return;
+    const choice = dialog.showMessageBoxSync(getWindow(), {
+      type: 'warning',
+      buttons: ['Pokreni', 'Otkaži'],
+      defaultId: 1,
+      cancelId: 1,
+      title: 'Pokretanje predatog rada',
+      message: 'Pokrenuti kod iz pregleda na ovom računaru?',
+      detail: 'Program se izvršava sa pravima vašeg naloga: može da čita i menja vaše fajlove i da koristi mrežu. '
+        + 'Potvrda važi dok je ovaj pregled otvoren.',
+    });
+    if (choice !== 0) throw new Error('Pokretanje je otkazano.');
+    confirmedReviews.add(review);
+  };
+
   const startRun = (file, javaOnly = false, mode = 'run', breakpoints = []) => {
     const target = assertProjectFile(workspace.assertAllowed(file));
     const java = path.extname(target).toLowerCase() === '.java';
@@ -398,7 +419,7 @@ function registerIpcHandlers(deps) {
       assertProjectFile,
       assertRun: (location) => {
         if (location === path.dirname(target) && !workspace.isAllowed(location)) {
-          exam.assertCanRun(location);
+          exam.assertCanRunProgram(location);
           return;
         }
         assertProjectFile(location);
@@ -409,6 +430,7 @@ function registerIpcHandlers(deps) {
     if (mode === 'debug' && !plainJava) throw new Error('Ova sesija debuggera zahteva običan Java projekat.');
     if (mode === 'debug' && (!Array.isArray(breakpoints) || breakpoints.length > 100 ||
         breakpoints.some((line) => !Number.isSafeInteger(line) || line < 1))) throw new Error('Neispravne tačke prekida.');
+    confirmReviewRun(target);
 
     activeRun?.runner.stop();
     const runner = plainJava ? toolchain : programs;

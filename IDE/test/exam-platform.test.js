@@ -174,6 +174,7 @@ test('professor can open filtered assignments and manage comments on read-only s
   assert.equal(await workspace.readTextFile(work), '// submitted');
   assert.throws(() => exam.assertCanWrite(work), /samo za čitanje/);
   assert.throws(() => exam.assertCanRun(work), /samo za pregled/);
+  assert.equal(exam.assertCanRunProgram(work), work);
   await assert.rejects(exam.copyReviewLocally(starterDirectory), /predati rad/);
   const localDirectory = await exam.copyReviewLocally(reviewDirectory);
   const localFile = path.join(localDirectory, 'src', 'Main.java');
@@ -200,6 +201,8 @@ test('professor can open filtered assignments and manage comments on read-only s
   assert.throws(() => exam.assertCanRead(localFile), /odgovarajuća prijava/);
   assert.throws(() => exam.assertCanWrite(localFile), /odgovarajuća prijava/);
   assert.throws(() => exam.assertCanRun(localFile), /odgovarajuća prijava/);
+  assert.throws(() => exam.assertCanRunProgram(localFile), /odgovarajuća prijava/);
+  assert.throws(() => exam.assertCanRunProgram(work), /samo za pregled/);
   await assert.rejects(exam.request('DELETE', '/komentar/19'), /odgovarajuća prijava/);
 });
 

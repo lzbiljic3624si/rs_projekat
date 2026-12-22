@@ -71,6 +71,12 @@
     };
     return norm(a) === norm(b);
   };
+  /** Da li je fajl u folderu (na bilo kojoj dubini)? */
+  VK.isInside = (file, root) => {
+    if (!file || !root) return false;
+    const prefix = root.replace(/\\/g, '/').replace(/\/+$/, '') + '/';
+    return VK.samePath(file.replace(/\\/g, '/').slice(0, prefix.length), prefix);
+  };
 
   /**
    * Poruka greške bez Electron-ovog prefiksa:

@@ -70,6 +70,11 @@ dostupni su u meniju Debugger i ispisuju se u panelu Izlaz.
 
 Testiranje predatih radova
 
+Profesor pokreće predati rad direktno iz pregleda (F5, testovi, build i
+debugger), bez lokalne kopije. Pre prvog pokretanja svakog pregleda RCode
+traži potvrdu, jer se kod izvršava sa pravima profesorovog naloga.
+Terminal u pregledu nije dostupan.
+
 Za uređivanje predatog rada u IDE-u profesor bira Napravi lokalnu kopiju.
 Kopije se čuvaju u folderu profila pod pregledi/lokalne-kopije. Izmene
 ostaju na računaru, a originalna predaja ostaje dostupna za pregled.

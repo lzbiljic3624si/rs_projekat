@@ -1,6 +1,7 @@
 (function () {
   'use strict';
   const VK = window.RCode;
+  const inside = VK.isInside;
   const groups = {
     c: 'c', cpp: 'c', python: 'python', go: 'go', php: 'php', csharp: 'csharp', kotlin: 'kotlin',
     javascript: 'typescript', typescript: 'typescript', html: 'html',
@@ -14,12 +15,6 @@
     const warned = new Set();
     let rootGeneration = 0;
     let ready = Promise.resolve();
-
-    function inside(file, root) {
-      if (!file || !root) return false;
-      const prefix = root.replace(/\\/g, '/').replace(/\/+$/, '') + '/';
-      return VK.samePath(file.replace(/\\/g, '/').slice(0, prefix.length), prefix);
-    }
 
     const groupOf = (doc) => groups[doc?.model?.getLanguageId()];
 
