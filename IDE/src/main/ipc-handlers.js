@@ -56,7 +56,7 @@ function isTrustedSender(event) {
  * @param {(enabled: boolean) => void} deps.onVimStateChanged
  */
 function registerIpcHandlers(deps) {
-  const { ipcMain, dialog, getWindow, workspace, toolchain, programs, exam, terminal, reviewSandbox, javaLanguage, projectLanguages, rendererFile,
+  const { ipcMain, dialog, getWindow, workspace, toolchain, programs, exam, terminal, javaLanguage, projectLanguages, rendererFile,
     appInfo, onDirtyChanged, onVimStateChanged } = deps;
   // Poslednji folder iz dijaloga. Od Electron 43 dijalog bez defaultPath otvara
   // "Downloads", pa sami pamtimo gde je korisnik bio.
@@ -237,7 +237,6 @@ function registerIpcHandlers(deps) {
     });
   }, terminalSender);
   handle('terminal:start', async (cwd, cols, rows) => {
-    if (reviewSandbox.current) throw new Error('Prvo zatvorite testnu kopiju.');
     const contents = getWindow().webContents;
     const directory = exam.assertCanRun(workspace.assertAllowed(exam.active?.directory ?? cwd ?? appInfo.examplesDir));
     if (terminalDirectory && terminalDirectory !== directory) await stopTerminal();
@@ -254,44 +253,10 @@ function registerIpcHandlers(deps) {
     terminal.write(data);
   }, terminalSender);
   handle('terminal:resize', (cols, rows) => terminal.resize(cols, rows), terminalSender);
-  handle('review:start', async (directory, cols, rows) => {
-    if (reviewSandbox.current?.stopping) await reviewSandbox.current.stopping;
-    const snapshot = exam.snapshotForTest(directory);
-    const contents = getWindow().webContents;
-    await reviewSandbox.start(snapshot, cols, rows, (message) => {
-      if (!contents.isDestroyed()) contents.send('review:terminal-event', { ...message, directory });
-    });
-    terminal.dispose();
-    terminalDirectory = null;
-  }, terminalSender);
-  handle('review:write', (directory, data) => {
-    exam.snapshotForTest(directory);
-    if (reviewSandbox.current?.ready && reviewSandbox.current.directory === directory) reviewSandbox.terminal.write(data);
-  }, terminalSender);
-  handle('review:resize', (directory, cols, rows) => {
-    exam.snapshotForTest(directory);
-    if (reviewSandbox.current?.ready && reviewSandbox.current.directory === directory) reviewSandbox.terminal.resize(cols, rows);
-  }, terminalSender);
-  handle('review:preview', (directory, port) => {
-    exam.snapshotForTest(directory);
-    return reviewSandbox.preview(directory, port);
-  }, terminalSender);
-  handle('review:stop', () => {
-    exam.verifyRole('PROFESOR');
-    return reviewSandbox.stop();
-  }, terminalSender);
-
   handle('exam:identity', initialIdentity);
-  handle('exam:login', async (email, password, resume) => {
-    await reviewSandbox.stop();
-    return exam.login(email, password, resume === true);
-  });
-  handle('exam:windows-demo-login', async () => {
-    await reviewSandbox.stop();
-    return exam.loginWindowsDemo();
-  });
+  handle('exam:login', (email, password, resume) => exam.login(email, password, resume === true));
+  handle('exam:windows-demo-login', () => exam.loginWindowsDemo());
   handle('exam:logout', async () => {
-    await reviewSandbox.stop();
     const work = exam.active;
     exam.logout();
     clearTimeout(examDeadline);
@@ -327,15 +292,9 @@ function registerIpcHandlers(deps) {
     if (result.canceled || !result.filePaths.length) return null;
     return exam.publish(naziv, grupaId, result.filePaths[0]);
   });
-  handle('exam:review', async (itemId, task) => {
-    await reviewSandbox.stop();
-    return exam.review(itemId, task === true);
-  });
+  handle('exam:review', (itemId, task) => exam.review(itemId, task === true));
   handle('exam:copy-review-locally', (directory) => exam.copyReviewLocally(directory), terminalSender);
-  handle('exam:close-review', async (directory) => {
-    if (reviewSandbox.current?.directory === directory) await reviewSandbox.stop();
-    exam.closeReview(directory);
-  }, terminalSender);
+  handle('exam:close-review', (directory) => exam.closeReview(directory), terminalSender);
   handle('exam:download', async (predmetId, filters) => {
     exam.verifyRole('PROFESOR');
     const result = await dialog.showSaveDialog(getWindow(), {

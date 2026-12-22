@@ -140,6 +140,15 @@ test('professor can open filtered assignments and manage comments on read-only s
         assert.equal(request.method, 'POST');
         assert.deepEqual(JSON.parse(request.body), comment);
         return Response.json(savedComment, { status: 201 });
+      case '/api/poeni-na-liniji/rad/8':
+        return request.method === 'GET' ? Response.json([]) : Response.json({ id: 21, poeni: 2.5 }, { status: 201 });
+      case '/api/poeni-na-liniji/21':
+        assert.equal(request.method, 'DELETE');
+        return new Response(null, { status: 204 });
+      case '/api/rad/8/oceni':
+        assert.equal(request.method, 'POST');
+        assert.deepEqual(JSON.parse(request.body), { poeni: 10 });
+        return Response.json({ id: 8, status: 'OCENJEN', poeni: 10 });
       case '/api/komentar/19':
         assert.equal(request.method, 'DELETE');
         assert.equal(role, 'PROFESOR');
@@ -155,12 +164,12 @@ test('professor can open filtered assignments and manage comments on read-only s
     { emailovi: ['ana@test.rs'] }), [{ id: 11 }]);
   assert.equal(await exam.request('DELETE', '/prijave/delete/11'), null);
   const starterDirectory = await exam.review(5, true);
-  assert.throws(() => exam.snapshotForTest(starterDirectory), /predati rad/);
+  assert.throws(() => exam.snapshotForCopy(starterDirectory), /predati rad/);
   const starter = path.join(starterDirectory, 'src', 'Main.java');
   const reviewDirectory = await exam.review(8);
   const work = path.join(reviewDirectory, 'src', 'Main.java');
-  assert.throws(() => exam.snapshotForTest(starterDirectory), /predati rad/);
-  assert.equal(Buffer.from(unzipSync(exam.snapshotForTest(reviewDirectory).bytes)['src/Main.java']).toString(), '// submitted');
+  assert.throws(() => exam.snapshotForCopy(starterDirectory), /predati rad/);
+  assert.equal(Buffer.from(unzipSync(exam.snapshotForCopy(reviewDirectory).bytes)['src/Main.java']).toString(), '// submitted');
   assert.equal(await workspace.readTextFile(starter), '// starter');
   assert.equal(await workspace.readTextFile(work), '// submitted');
   assert.throws(() => exam.assertCanWrite(work), /samo za čitanje/);
@@ -171,21 +180,26 @@ test('professor can open filtered assignments and manage comments on read-only s
   assert.equal(await workspace.readTextFile(localFile), '// submitted');
   await workspace.writeTextFile(exam.assertCanWrite(localFile), '// local changes');
   assert.equal(await workspace.readTextFile(localFile), '// local changes');
-  assert.throws(() => exam.assertCanRun(localFile), /samo za pregled/);
+  assert.equal(exam.assertCanRun(localFile), localFile);
   await assert.rejects(exam.publish('Lokalna kopija', 3, localDirectory), /ne mogu da se objave/);
   await assert.rejects(exam.publish('Pregledi', 3, path.dirname(reviewDirectory)), /ne mogu da se objave/);
   await assert.rejects(exam.request('PUT', '/rad/8/fajl', { tekst: '// changed' }), /Nepodržan zahtev/);
   assert.deepEqual(await exam.request('POST', '/komentar/rad/8', comment), savedComment);
+  assert.deepEqual(await exam.request('GET', '/poeni-na-liniji/rad/8'), []);
+  assert.deepEqual(await exam.request('POST', '/poeni-na-liniji/rad/8', { poeni: 2.5 }), { id: 21, poeni: 2.5 });
+  assert.deepEqual(await exam.request('POST', '/rad/8/oceni', { poeni: 10 }), { id: 8, status: 'OCENJEN', poeni: 10 });
+  assert.equal(await exam.request('DELETE', '/poeni-na-liniji/21'), null);
   assert.equal(await exam.request('DELETE', '/komentar/19'), null);
   assert.equal(await workspace.readTextFile(work), '// submitted');
   exam.closeReview(reviewDirectory);
-  assert.throws(() => exam.snapshotForTest(reviewDirectory), /predati rad/);
+  assert.throws(() => exam.snapshotForCopy(reviewDirectory), /predati rad/);
   assert.equal(await workspace.readTextFile(exam.assertCanRead(localFile)), '// local changes');
   role = 'STUDENT';
   await exam.login('student@example.com', 'password');
-  assert.throws(() => exam.snapshotForTest(reviewDirectory), /odgovarajuća prijava/);
+  assert.throws(() => exam.snapshotForCopy(reviewDirectory), /odgovarajuća prijava/);
   assert.throws(() => exam.assertCanRead(localFile), /odgovarajuća prijava/);
   assert.throws(() => exam.assertCanWrite(localFile), /odgovarajuća prijava/);
+  assert.throws(() => exam.assertCanRun(localFile), /odgovarajuća prijava/);
   await assert.rejects(exam.request('DELETE', '/komentar/19'), /odgovarajuća prijava/);
 });
 

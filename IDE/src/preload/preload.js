@@ -52,12 +52,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   writeTerminal: (data) => ipcRenderer.invoke('terminal:write', data),
   resizeTerminal: (cols, rows) => ipcRenderer.invoke('terminal:resize', cols, rows),
   onTerminalEvent: (callback) => subscribe('terminal:event', callback),
-  startReviewTerminal: (directory, cols, rows) => ipcRenderer.invoke('review:start', directory, cols, rows),
-  writeReviewTerminal: (directory, data) => ipcRenderer.invoke('review:write', directory, data),
-  resizeReviewTerminal: (directory, cols, rows) => ipcRenderer.invoke('review:resize', directory, cols, rows),
-  onReviewTerminalEvent: (callback) => subscribe('review:terminal-event', callback),
-  previewReview: (directory, port) => ipcRenderer.invoke('review:preview', directory, port),
-  stopReviewTerminal: () => ipcRenderer.invoke('review:stop'),
 
   examIdentity: () => ipcRenderer.invoke('exam:identity'),
   examLogin: (email, password, resume) => ipcRenderer.invoke('exam:login', email, password, resume),

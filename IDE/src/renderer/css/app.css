@@ -398,9 +398,6 @@ kbd {
 #terminal-screen { flex: 1; min-height: 0; }
 #terminal-status { margin: 0 0 4px; color: var(--fg3); }
 #terminal-reopen { align-self: flex-start; margin-bottom: 4px; }
-.review-terminal-tools:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 6px; }
-.review-terminal-tools strong { color: var(--yellow); }
-.review-terminal-tools input { width: 72px; color: var(--fg); background: var(--bg2); border: 1px solid var(--bg3); }
 
 /* Problemi */
 .problems-view { padding: 2px 0 8px; user-select: text; }
@@ -644,6 +641,7 @@ body.presenter .output-log { font-size: 17px; }
 .exam-section h3 { margin: 0; font-size: 14px; }
 .exam-detail { margin: 0; overflow-wrap: anywhere; color: var(--fg3); white-space: pre-wrap; }
 .exam-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.exam-schedule { grid-template-columns: 1fr; }
 .exam-field { display: grid; gap: 4px; min-width: 0; }
 .exam-field input, .exam-field select, .exam-field textarea {
   min-width: 0;
@@ -699,6 +697,7 @@ body.presenter .output-log { font-size: 17px; }
 .java-debug-line { background: #d7992140; }
 .monaco-editor .exam-todo-line { background-color: #fabd2f29; }
 .monaco-editor .exam-source-comment { color: var(--aqua); font-style: italic; }
+.monaco-editor .exam-source-points, .exam-point-text { color: var(--yellow); font-weight: 700; }
 .monaco-editor .exam-comment-active { box-shadow: inset 3px 0 var(--aqua); }
 .monaco-editor.exam-commentable .line-numbers:hover { color: var(--aqua); cursor: pointer; }
 .exam-inline-comment {

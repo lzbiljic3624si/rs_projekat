@@ -14,7 +14,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { form, FormField, required } from '@angular/forms/signals';
+import { form, FormField, pattern, required } from '@angular/forms/signals';
 import { finalize } from 'rxjs';
 import { ExamPreparation } from './exam-preparation';
 import { NazivRokaPipe } from './naziv-roka.pipe';
@@ -121,6 +121,8 @@ export class MonitoringDashboard {
     required(polja.datum);
     required(polja.vremePocetak);
     required(polja.vremeKraja);
+    pattern(polja.vremePocetak, /^(?:[01]\d|2[0-3]):[0-5]\d$/);
+    pattern(polja.vremeKraja, /^(?:[01]\d|2[0-3]):[0-5]\d$/);
   });
   // REST podaci za izabrani termin: broj radova i status svakog studenta.
   protected readonly monitoring = httpResource<MonitoringResponse>(() => {

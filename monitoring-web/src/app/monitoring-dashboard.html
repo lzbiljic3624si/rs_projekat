@@ -182,11 +182,11 @@
               </div>
               <div class="col-sm-4">
                 <label for="pocetak-termina" class="form-label">Vreme početka</label>
-                <input id="pocetak-termina" type="time" class="form-control" [formField]="poljaTermina.vremePocetak" />
+                <input id="pocetak-termina" type="text" inputmode="numeric" placeholder="HH:mm" class="form-control" [formField]="poljaTermina.vremePocetak" />
               </div>
               <div class="col-sm-4">
                 <label for="kraj-termina" class="form-label">Vreme završetka</label>
-                <input id="kraj-termina" type="time" class="form-control" [formField]="poljaTermina.vremeKraja" />
+                <input id="kraj-termina" type="text" inputmode="numeric" placeholder="HH:mm" class="form-control" [formField]="poljaTermina.vremeKraja" />
               </div>
             </div>
             <button type="submit" class="btn btn-primary mt-3" [disabled]="!poljaTermina().valid()">

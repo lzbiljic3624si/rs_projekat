@@ -51,6 +51,7 @@ class RasporedCrudHttpTest {
     @MockitoBean RadnaKopijaService radnaKopijaService;
     @MockitoBean ZadatakService zadatakService;
     @MockitoBean KomentarService komentarService;
+    @MockitoBean PoeniNaLinijiService poeniNaLinijiService;
     @MockitoBean MonitoringService monitoringService;
     @MockitoBean PocetniRepoService pocetniRepoService;
     @MockitoBean(name = "pristupService") PristupService pristupService;

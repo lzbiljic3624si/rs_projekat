@@ -31,7 +31,6 @@ const { ProgramRunner } = require('./program-runner');
 const { JavaLanguageServer } = require('./java-language-server');
 const { ProjectLanguageServers } = require('./project-language-servers');
 const { TerminalSession } = require('./terminal');
-const { ReviewSandbox } = require('./review-sandbox');
 const { registerIpcHandlers } = require('./ipc-handlers');
 const { buildMenuTemplate } = require('./menu');
 const { attachSmokeTest } = require('./smoke-test');
@@ -61,8 +60,6 @@ const programs = new ProgramRunner({ openExternal: (url) => shell.openExternal(u
 const javaLanguage = new JavaLanguageServer({ toolchain });
 const projectLanguages = new ProjectLanguageServers();
 const terminal = new TerminalSession();
-const reviewSandbox = new ReviewSandbox({ terminal: new TerminalSession(), openPreview: openReviewPreview });
-const stopReview = () => reviewSandbox.stop().catch(console.error);
 const exam = new ExamPlatform({ workspace, dataPath: () => app.getPath('userData') });
 
 /** @type {BrowserWindow|null} */
@@ -101,8 +98,8 @@ function createWindow() {
 
   // loadFile učitava lokalni HTML preko file:// protokola.
   mainWindow.loadFile(RENDERER_HTML);
-  mainWindow.webContents.on('did-finish-load', () => { stopReview(); terminal.dispose(); programs.stop(); projectLanguages.dispose(); });
-  mainWindow.webContents.on('render-process-gone', () => { stopReview(); terminal.dispose(); programs.stop(); javaLanguage.dispose(); projectLanguages.dispose(); });
+  mainWindow.webContents.on('did-finish-load', () => { terminal.dispose(); programs.stop(); projectLanguages.dispose(); });
+  mainWindow.webContents.on('render-process-gone', () => { terminal.dispose(); programs.stop(); javaLanguage.dispose(); projectLanguages.dispose(); });
 
   // --- BEZBEDNOST: stranica ne sme da "odluta" na drugi sajt -------------------
   // Klik na link (npr. u hover-u Monaca) otvara sistemski pregledač, ne naš prozor.
@@ -134,42 +131,11 @@ function createWindow() {
   });
 
   mainWindow.on('closed', () => {
-    stopReview();
     terminal.dispose();
     mainWindow = null;
   });
 
   if (IS_SMOKE) attachSmokeTest({ app, ipcMain, win: mainWindow });
-}
-
-function openReviewPreview(origin, onClosed) {
-  const { randomUUID } = require('node:crypto');
-  const preview = new BrowserWindow({
-    parent: mainWindow, width: 1100, height: 760, title: 'RCode · Pregled testne aplikacije',
-    webPreferences: { partition: 'rcode-review-' + randomUUID(), sandbox: true, contextIsolation: true, nodeIntegration: false },
-  });
-  const contents = preview.webContents;
-  contents.setWebRTCIPHandlingPolicy('disable_non_proxied_udp');
-  const session = contents.session;
-  const allowed = (url) => {
-    try {
-      const address = new URL(url);
-      return address.origin === origin || address.origin === origin.replace(/^http:/, 'ws:');
-    } catch { return false; }
-  };
-  session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !allowed(details.url) }));
-  session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  session.setPermissionCheckHandler(() => false);
-  session.on('will-download', (event) => event.preventDefault());
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  contents.on('will-navigate', (event, url) => { if (!allowed(url)) event.preventDefault(); });
-  contents.on('will-redirect', (event, url) => { if (!allowed(url)) event.preventDefault(); });
-  preview.removeMenu();
-  preview.once('closed', onClosed);
-  preview.loadURL(origin).catch((error) => {
-    if (!preview.isDestroyed()) console.error('Pregled testne aplikacije:', error.message);
-  });
-  return preview;
 }
 
 function installMenu() {
@@ -192,7 +158,6 @@ registerIpcHandlers({
   toolchain,
   programs,
   terminal,
-  reviewSandbox,
   javaLanguage,
   projectLanguages,
   rendererFile: RENDERER_HTML,
@@ -247,16 +212,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' || IS_SMOKE) app.quit();
 });
 
-let cleanupAtQuit;
-let reviewCleanupFinished = false;
-app.on('before-quit', (event) => {
-  if (reviewSandbox.current && !reviewCleanupFinished) {
-    event.preventDefault();
-    cleanupAtQuit ??= stopReview().then(() => {
-      reviewCleanupFinished = true;
-      app.quit();
-    });
-  }
+app.on('before-quit', () => {
   javaLanguage.dispose();
   projectLanguages.dispose();
   terminal.dispose();

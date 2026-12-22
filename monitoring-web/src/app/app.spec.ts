@@ -137,6 +137,9 @@ describe('Monitoring ispita', () => {
     TestBed.tick();
     setField('datum-termina', '2027-01-15');
     setField('pocetak-termina', '09:00');
+    setField('kraj-termina', '13:99');
+    TestBed.tick();
+    expect(page.querySelector<HTMLButtonElement>('#novi-termin button[type="submit"]')!.disabled).toBe(true);
     setField('kraj-termina', '11:00');
     page.querySelector('#novi-termin')!.dispatchEvent(new Event('submit', { cancelable: true }));
     const termin = http.expectOne('/api/termini');

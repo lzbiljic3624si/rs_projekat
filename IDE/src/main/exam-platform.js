@@ -18,9 +18,9 @@ const TOTAL_LIMIT = 10 * 1024 * 1024;
 const FILE_COUNT = 200;
 const IGNORED = new Set(['.git', '.idea', '.vscode', '.gradle', 'node_modules', 'target', 'out', 'build', 'dist']);
 const OPERATIONS = {
-  GET: /^\/(?:studenti(?:\/me)?|prijave\/(?:moje|grupa\/\d+|predmet\/\d+\/rok\/\d+)|predmet\/all|predaje-predmet\/moji|rokovi|termini|grupe|ucionice|zadaci\/(?:grupa|predmet)\/\d+|rad\/(?:moj|\d+|predmet\/\d+)|komentar\/rad\/\d+)$/,
-  POST: /^\/(?:prijave\/(?:grupa\/\d+(?:\/spisak)?|predmet\/\d+\/rok\/\d+\/spisak)|rad\/\d+\/zapocni|komentar\/rad\/\d+)$/,
-  DELETE: /^\/(?:komentar\/[1-9]\d*|prijave\/delete\/[1-9]\d*)$/,
+  GET: /^\/(?:studenti(?:\/me)?|prijave\/(?:moje|grupa\/\d+|predmet\/\d+\/rok\/\d+)|predmet\/all|predaje-predmet\/moji|rokovi|termini|grupe|ucionice|zadaci\/(?:grupa|predmet)\/\d+|rad\/(?:moj|\d+|predmet\/\d+)|(?:komentar|poeni-na-liniji)\/rad\/\d+)$/,
+  POST: /^\/(?:prijave\/(?:grupa\/\d+(?:\/spisak)?|predmet\/\d+\/rok\/\d+\/spisak)|rad\/\d+\/(?:zapocni|oceni)|(?:komentar|poeni-na-liniji)\/rad\/\d+)$/,
+  DELETE: /^\/(?:komentar\/[1-9]\d*|poeni-na-liniji\/[1-9]\d*|prijave\/delete\/[1-9]\d*)$/,
 };
 
 function projectPath(value) {
@@ -318,6 +318,7 @@ class ExamPlatform {
         || this.active.finalizing || performance.now() >= this.active.deadline)) {
       throw new Error('Pokretanje ispitnog rada je dozvoljeno samo dok je ispit u toku.');
     }
+    if (this.contains(this.localReviewRoot(), target)) return this.assertCanRead(target);
     if (this.isReviewPath(target)) {
       throw new Error('Ova kopija je dostupna samo za pregled.');
     }
@@ -507,7 +508,7 @@ class ExamPlatform {
     return directory;
   }
 
-  snapshotForTest(directory) {
+  snapshotForCopy(directory) {
     this.verifyRole('PROFESOR');
     const snapshot = this.reviewSnapshot;
     if (!snapshot || snapshot.session !== this.session || snapshot.directory !== directory) {
@@ -517,13 +518,13 @@ class ExamPlatform {
   }
 
   async copyReviewLocally(directory) {
-    const snapshot = this.snapshotForTest(directory);
+    const snapshot = this.snapshotForCopy(directory);
     const root = this.localReviewRoot();
     await fs.mkdir(root, { recursive: true });
     const copy = await fs.mkdtemp(path.join(root, path.basename(directory) + '-'));
     try {
       await unpack(snapshot.bytes, copy);
-      if (this.snapshotForTest(directory) !== snapshot) throw new Error('Pregled je promenjen.');
+      if (this.snapshotForCopy(directory) !== snapshot) throw new Error('Pregled je promenjen.');
       this.workspace.allowDirectory(copy);
       return copy;
     } catch (error) {

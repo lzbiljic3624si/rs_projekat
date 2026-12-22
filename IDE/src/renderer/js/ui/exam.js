@@ -262,7 +262,7 @@
         ['Grupa', 'grupaId', this.groups || [], teacher && !this.choice.terminId ? groupName : (s) => s.naziv,
           teacher ? 'Sve grupe' : 'Izaberite grupu'],
       ];
-      return el('div', { class: 'exam-grid' }, controls.map(([label, key, items, name, caption], index) => {
+      return el('div', { class: 'exam-grid exam-schedule' }, controls.map(([label, key, items, name, caption], index) => {
         const input = select(items, name, this.choice[key], caption);
         input.disabled = Boolean(this.work);
         input.addEventListener('change', () => this.run(async () => {
@@ -314,7 +314,6 @@
       if (tabs.some((doc) => this.documents.isDirty(doc))) {
         throw new Error('Sačuvajte izmene pre odjave.');
       }
-      await VK.app.terminal.closeReview();
       await this.api.examLogout();
       this.closeCommentLine();
       for (const doc of tabs) this.documents.close(doc);
@@ -730,12 +729,13 @@
 
     async openReview(rad) {
       await this.closeReview();
-      const [fresh, comments, directory] = await Promise.all([
+      const [fresh, comments, points, directory] = await Promise.all([
         this.get('/rad/' + rad.id),
         this.get('/komentar/rad/' + rad.id),
+        this.get('/poeni-na-liniji/rad/' + rad.id),
         this.api.examReview(rad.id),
       ]);
-      await this.showReview({ rad: fresh, comments, directory }, fresh.zadatak.naziv + ' · ' + studentName(fresh.student));
+      await this.showReview({ rad: fresh, comments, points, directory }, fresh.zadatak.naziv + ' · ' + studentName(fresh.student));
     }
 
     // Otvara studentsko resenje sa komentarima i poenima.
@@ -758,23 +758,44 @@
       return this.section('Pregled rada', [
         el('p', { class: 'exam-detail', text: [rad.zadatak.naziv, groupName(rad.zadatak.grupa), studentName(rad.student),
           'Samo za čitanje', rad.poeni == null ? null : rad.poeni + ' poena'].filter(Boolean).join(' · ') }),
-        teacher && el('p', { class: 'exam-detail', text: 'Kliknite na broj reda u editoru da dodate komentar.' }),
+        teacher && el('p', { class: 'exam-detail', text: 'Kliknite na broj reda u editoru da dodate komentar ili poene.' }),
+        teacher && rad.status === 'PREDAT' && this.gradeForm(),
         el('div', { class: 'exam-actions' }, [
           teacher && submitted(rad) && this.button('Napravi lokalnu kopiju', async () => {
             const directory = await this.api.examCopyReviewLocally(this.review.directory);
             await this.openFolder(directory, 'Lokalna kopija · ' + studentName(rad.student));
             this.message('Izmene u kopiji čuvaju se lokalno.');
           }, true),
-          teacher && submitted(rad) && this.button('Pokreni predaju u Dockeru', () => VK.app.terminal.open(this.review.directory)),
           this.button('Zatvori pregled', () => this.closeReview()),
         ]),
+      ]);
+    }
+
+    gradeForm() {
+      const review = this.review;
+      const suggested = review.points.reduce((sum, entry) => sum + entry.poeni, 0);
+      const input = el('input', { type: 'number', min: 0, step: 'any', required: true, value: String(suggested) });
+      return el('form', { class: 'exam-stack', onsubmit: (event) => {
+        event.preventDefault();
+        const poeni = input.valueAsNumber;
+        if (!Number.isFinite(poeni) || poeni < 0) return;
+        this.run(async () => {
+          const graded = await this.post('/rad/' + review.rad.id + '/oceni', { poeni });
+          review.rad = graded;
+          await this.loadTeacherReview();
+          this.render();
+          this.message('Konačan rezultat je sačuvan.');
+        });
+      } }, [
+        el('p', { class: 'exam-detail', text: 'Predlog iz poena na linijama: ' + suggested + ' · Konačan rezultat unosi profesor.' }),
+        field('Konačan broj poena', input),
+        el('button', { type: 'submit', class: 'exam-button exam-primary', text: 'Završi ocenjivanje' }),
       ]);
     }
 
     async closeReview() {
       const directory = this.review?.directory;
       if (!directory) return;
-      await VK.app.terminal.closeReview();
       await this.api.examCloseReview(directory);
       this.closeCommentLine();
       this.review = null;
@@ -800,7 +821,8 @@
       if (!review?.rad || !file || !line || line > doc.model.getLineCount()) return;
       const teacher = this.account?.uloga === 'PROFESOR';
       const comments = review.comments.filter(({ putanjaFajla, brojLinije }) => putanjaFajla === file && brojLinije === line);
-      if (!teacher && !comments.length) return;
+      const points = review.points.filter(({ putanjaFajla, brojLinije }) => putanjaFajla === file && brojLinije === line);
+      if (!teacher && !comments.length && !points.length) return;
       if (this.inlineComment?.model === doc.model && this.inlineComment.line === line) {
         editor.revealLineInCenterIfOutsideViewport(line, monaco.editor.ScrollType.Immediate);
         this.inlineComment.input?.focus();
@@ -809,7 +831,7 @@
       this.closeCommentLine();
 
       const close = () => { this.closeCommentLine(); editor.focus(); };
-      const title = 'Komentari · red ' + line;
+      const title = 'Komentari i poeni · red ' + line;
       const target = { model: doc.model, line, commentRows: new Map() };
       const error = el('p', { class: 'exam-feedback exam-error', role: 'status', hidden: true });
       const list = el('div', { class: 'exam-inline-comment-list', tabindex: 0, 'aria-label': 'Sačuvani komentari',
@@ -830,11 +852,7 @@
               if (row) {
                 row.remove();
                 open.commentRows.delete(comment.id);
-                if (!open.commentRows.size) {
-                  open.zoneOptions.heightInPx = 176;
-                  editor.changeViewZones((accessor) => accessor.layoutZone(open.zone));
-                }
-                if (open === target) open.input.focus({ preventScroll: true });
+                if (open === target) open.input?.focus({ preventScroll: true });
               }
               this.markLines();
               this.message('Komentar je obrisan.');
@@ -851,6 +869,32 @@
         target.commentRows.set(comment.id, row);
         list.append(row);
       }
+      for (const point of points) {
+        const remove = teacher && review.rad.status === 'PREDAT' && el('button', {
+          type: 'button', class: 'exam-button', text: 'Obriši', 'aria-label': 'Obriši poene: ' + point.poeni,
+          onclick: async () => {
+            if (remove.disabled || !window.confirm('Obrisati ove poene?')) return;
+            remove.disabled = true;
+            try {
+              await this.api.examRequest('DELETE', '/poeni-na-liniji/' + point.id);
+              review.points = review.points.filter(({ id }) => id !== point.id);
+              if (this.review === review) {
+                this.closeCommentLine();
+                this.markLines();
+                this.render();
+                this.message('Poeni su obrisani.');
+              }
+            } catch (cause) {
+              error.textContent = VK.errorMessage(cause);
+              error.hidden = false;
+              remove.disabled = false;
+            }
+          },
+        });
+        list.append(el('div', { class: 'exam-row' }, [
+          el('p', { class: 'exam-detail exam-point-text', text: '+' + point.poeni + ' poena' }), remove,
+        ]));
+      }
       const card = el('section', { class: 'exam-inline-comment', 'aria-label': title, onkeydown: (event) => {
         event.stopPropagation();
         if (event.key === 'Escape') close();
@@ -863,9 +907,8 @@
       ]);
       if (teacher) {
         const input = el('textarea', { rows: 2, required: true, maxlength: 2000 });
-        target.input = input;
         const save = el('button', { type: 'submit', class: 'exam-button exam-primary', text: 'Sačuvaj komentar' });
-        card.append(el('form', { class: 'exam-stack', onsubmit: async (event) => {
+        const commentForm = el('form', { class: 'exam-stack', hidden: true, onsubmit: async (event) => {
           event.preventDefault();
           const komentar = input.value.trim();
           if (!komentar || save.disabled) return;
@@ -891,7 +934,43 @@
           } finally {
             save.disabled = false;
           }
-        } }, [field('Komentar na red ' + line, input), save, error]));
+        } }, [field('Komentar na red ' + line, input), save]);
+        const pointsInput = el('input', { type: 'number', min: 0, step: 'any', required: true });
+        const pointsSave = el('button', { type: 'submit', class: 'exam-button exam-primary', text: 'Sačuvaj poene' });
+        const pointsForm = el('form', { class: 'exam-stack', hidden: true, onsubmit: async (event) => {
+          event.preventDefault();
+          const poeni = pointsInput.valueAsNumber;
+          if (!Number.isFinite(poeni) || poeni < 0 || pointsSave.disabled) return;
+          pointsSave.disabled = true;
+          try {
+            const point = await this.post('/poeni-na-liniji/rad/' + review.rad.id,
+              { putanjaFajla: file, brojLinije: line, poeni });
+            review.points.push(point);
+            if (this.review === review) {
+              this.closeCommentLine();
+              this.markLines();
+              this.render();
+              this.message('Poeni su sačuvani.');
+            }
+          } catch (cause) {
+            error.textContent = VK.errorMessage(cause);
+            error.hidden = false;
+          } finally {
+            pointsSave.disabled = false;
+          }
+        } }, [field('Poeni na red ' + line, pointsInput), pointsSave]);
+        const choose = (form, focus) => {
+          commentForm.hidden = form !== commentForm;
+          pointsForm.hidden = form !== pointsForm;
+          target.input = focus;
+          focus.focus();
+        };
+        card.append(el('div', { class: 'exam-actions' }, [
+          el('button', { type: 'button', class: 'exam-button', text: 'Ostavi komentar',
+            onclick: () => choose(commentForm, input) }),
+          review.rad.status === 'PREDAT' && el('button', { type: 'button', class: 'exam-button', text: 'Ostavi poene',
+            onclick: () => choose(pointsForm, pointsInput) }),
+        ]), commentForm, pointsForm, error);
       }
 
       target.widget = {
@@ -902,7 +981,7 @@
           preference: [monaco.editor.ContentWidgetPositionPreference.BELOW, monaco.editor.ContentWidgetPositionPreference.ABOVE],
         }),
       };
-      target.zoneOptions = { afterLineNumber: line, heightInPx: teacher ? (comments.length ? 250 : 176) : 122,
+      target.zoneOptions = { afterLineNumber: line, heightInPx: teacher ? 280 : 122,
         domNode: el('div') };
       editor.changeViewZones((accessor) => {
         target.zone = accessor.addZone(target.zoneOptions);
@@ -949,17 +1028,24 @@
         (this.review?.comments || []).filter((comment) => comment.putanjaFajla === file),
         (comment) => comment.brojLinije,
       );
-      for (const [line, comments] of commentsByLine) {
+      const pointsByLine = Map.groupBy(
+        (this.review?.points || []).filter((point) => point.putanjaFajla === file),
+        (point) => point.brojLinije,
+      );
+      for (const line of new Set([...commentsByLine.keys(), ...pointsByLine.keys()])) {
         if (line < 1 || line > doc.model.getLineCount()) continue;
         const end = doc.model.getLineMaxColumn(line);
-        const text = comments.map(({ komentar }) => komentar.replace(/\s+/gu, ' ').trim()).join(' · ');
+        const comments = commentsByLine.get(line) || [];
+        const points = pointsByLine.get(line) || [];
+        const text = [points.length && '★ ' + points.reduce((sum, point) => sum + point.poeni, 0) + ' poena',
+          ...comments.map(({ komentar }) => komentar.replace(/\s+/gu, ' ').trim())].filter(Boolean).join(' · ');
         decorations.push({
           range: new this.monaco.Range(line, end, line, end),
           options: {
             showIfCollapsed: true,
             after: {
               content: '  // ' + text,
-              inlineClassName: 'exam-source-comment',
+              inlineClassName: points.length ? 'exam-source-points' : 'exam-source-comment',
               cursorStops: this.monaco.editor.InjectedTextCursorStops.None,
             },
           },
