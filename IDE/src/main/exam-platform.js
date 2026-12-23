@@ -549,6 +549,12 @@ class ExamPlatform {
     for (const key of ['rokId', 'terminId', 'grupaId', 'ucionicaId', 'studentId']) {
       if (filters[key]) query.set(key, String(id(filters[key])));
     }
+    for (const [key, maxLength] of Object.entries({ smer: 20, brojIndeksa: 6, godinaUpisa: 4 })) {
+      const value = filters[key];
+      if (value == null) continue;
+      if (typeof value !== 'string' || value.length > maxLength) throw new Error('Neispravan filter studenta.');
+      if (value.trim()) query.set(key, value.trim());
+    }
     const response = await this.api('/rad/predmet/' + id(predmetId) + '/resenja.zip?' + query, { timeout: 300_000 });
     const temporary = destination + '.' + randomUUID();
     try {

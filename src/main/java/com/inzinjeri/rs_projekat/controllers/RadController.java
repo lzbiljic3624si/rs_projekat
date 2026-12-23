@@ -82,10 +82,13 @@ public class RadController {
             @RequestParam(required = false) Long rokId,
             @RequestParam(required = false) Long ucionicaId,
             @RequestParam(required = false) Long studentId,
+            @RequestParam(required = false) String smer,
+            @RequestParam(required = false) String brojIndeksa,
+            @RequestParam(required = false) String godinaUpisa,
             Authentication auth){
 
         byte[] arhiva = radService.arhivaPredmeta(predmetId, status, grupaId, terminId, zadatakId,
-                new RadService.DodatniFilteri(rokId, ucionicaId, studentId), auth);
+                new RadService.DodatniFilteri(rokId, ucionicaId, studentId, smer, brojIndeksa, godinaUpisa), auth);
 
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType("application/zip"))

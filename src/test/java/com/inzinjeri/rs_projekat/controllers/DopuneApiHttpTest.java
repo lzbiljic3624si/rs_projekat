@@ -718,6 +718,7 @@ class DopuneApiHttpTest {
     @Test
     void profesorPreuzimaZajednickiZipUzSveFiltere() throws Exception {
         rad.setStatus(StatusRada.OCENJEN);
+        student.setSmer("SI"); student.setBrIndeksa("36/2024"); student.setGodUpisa(2024);
         rad.setGithubRepo("test/rok"); rad.setGithubFolder("Jun-2031/RS/G1/student");
         rad.setGithubCommit("b".repeat(40));
         when(radovi.findByPredmetIdAndFilters(4L, StatusRada.OCENJEN, 3L, 6L, 5L)).thenReturn(List.of(rad));
@@ -726,10 +727,18 @@ class DopuneApiHttpTest {
         when(github.archiveMany(izvori)).thenReturn(arhiva);
 
         mvc.perform(get("/api/rad/predmet/4/resenja.zip").with(profesor())
-                        .param("status", "OCENJEN").param("grupaId", "3").param("terminId", "6").param("zadatakId", "5"))
+                        .param("status", "OCENJEN").param("grupaId", "3").param("terminId", "6").param("zadatakId", "5")
+                        .param("smer", "si").param("brojIndeksa", "36").param("godinaUpisa", "2024"))
                 .andExpect(status().isOk()).andExpect(content().contentType("application/zip"))
                 .andExpect(header().string("Content-Disposition", "attachment; filename=\"resenja-predmeta-4.zip\""))
                 .andExpect(content().bytes(arhiva));
+
+        for (String[] filter : new String[][] {{"smer", "RN"}, {"brojIndeksa", "2024"}, {"godinaUpisa", "2023"}}) {
+            mvc.perform(get("/api/rad/predmet/4/resenja.zip").with(profesor())
+                            .param("status", "OCENJEN").param("grupaId", "3").param("terminId", "6").param("zadatakId", "5")
+                            .param(filter[0], filter[1]))
+                    .andExpect(status().isNotFound());
+        }
 
         verify(github).archiveMany(izvori);
     }

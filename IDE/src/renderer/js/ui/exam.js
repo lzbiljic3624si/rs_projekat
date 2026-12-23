@@ -26,6 +26,11 @@
   }
 
   const studentName = (student) => [student.ime, student.prezime, student.brIndeksa].filter(Boolean).join(' ');
+  const studentCriteria = [
+    ['Smer', 'smer', (student) => student.smer, 20],
+    ['Broj indeksa', 'brojIndeksa', (student) => student.brIndeksa?.split('/')[0], 6],
+    ['Godina upisa', 'godinaUpisa', (student) => student.godUpisa, 4],
+  ];
   const periodName = ({ naziv, vrsta, skolskaGodina }) => {
     const label = vrsta === 'KOLOKVIJUM' && !/^kolokvijum\b/i.test(naziv) ? 'Kolokvijum ' + naziv : naziv;
     const year = Number.isInteger(skolskaGodina)
@@ -55,6 +60,7 @@
       this.saveState = $('exam-save-state');
       this.choice = {};
       this.filters = {};
+      this.studentSearch = {};
       this.examRoots = new Set();
       this.readOnlyRoots = new Set();
       this.reviewBlockedUntil = 0;
@@ -223,14 +229,14 @@
         this.get(teacher ? '/predaje-predmet/moji' : '/predmet/all'),
         this.get('/rokovi'),
         teacher
-          ? Promise.all([this.get('/ucionice'), this.get('/studenti')])
+          ? this.get('/ucionice')
           : Promise.all([this.get('/prijave/moje'), this.get('/rad/moj')]),
       ]);
       this.periods = periods;
       const active = activePeriods(periods);
       this.subjects = teacher ? subjects.map(({ predmet }) => predmet) : subjects;
       if (teacher) {
-        [this.rooms, this.students] = data;
+        this.rooms = data;
         if (!this.subjects.some((subject) => subject.id === this.choice.predmetId)) {
           this.choice = { predmetId: this.subjects.length === 1 ? this.subjects[0].id : undefined, rokId: active[0]?.id };
         }
@@ -345,6 +351,7 @@
       this.works = [];
       this.choice = {};
       this.filters = {};
+      this.studentSearch = {};
       this.subjects = this.periods = this.terms = this.groups = this.results = this.assignments = null;
       $('exam-title').textContent = 'Ispit';
       this.updateEditorReadOnly();
@@ -612,14 +619,22 @@
       const { grupaId, predmetId } = this.choice;
       const publish = this.section('Objava zadatka', grupaId ? [this.publishForm(grupaId)]
         : [el('p', { class: 'exam-detail', text: 'Izaberite termin i grupu za objavu.' })]);
-      const worksByTask = Map.groupBy(this.results || [], (rad) => rad.zadatak.id);
+      const works = el('div', { class: 'exam-stack' }, this.teacherWorks(predmetId));
       const results = this.section('Zadaci i predati radovi', predmetId ? [
-        el('div', { class: 'exam-grid' }, [
-          this.filter('Učionica', 'ucionicaId', this.rooms || [], (room) => room.naziv),
-          this.filter('Student', 'studentId', this.students || [], studentName),
-        ]),
-        this.results?.length > 0 && this.button('Preuzmi ZIP radova', async () => {
-          if (await this.api.examDownload(predmetId, this.solutionFilters())) this.message('ZIP arhiva je sačuvana.');
+        this.teacherFilters(() => works.replaceChildren(...this.teacherWorks(predmetId))), works,
+      ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet.' })]);
+      return [results, publish];
+    }
+
+    teacherWorks(predmetId) {
+      const search = Object.fromEntries(studentCriteria.map(([, key]) => [key, (this.studentSearch[key] || '').trim().toLowerCase()])
+        .filter(([, value]) => value));
+      const results = (this.results || []).filter(({ student }) => studentCriteria.every(([, key, value]) =>
+        !search[key] || (student && String(value(student) ?? '').toLowerCase().startsWith(search[key]))));
+      const worksByTask = Map.groupBy(results, (rad) => rad.zadatak.id);
+      return [
+        results.length > 0 && this.button('Preuzmi ZIP radova', async () => {
+          if (await this.api.examDownload(predmetId, { ...this.solutionFilters(), ...search })) this.message('ZIP arhiva je sačuvana.');
         }),
         ...(this.assignments || []).map((task) => {
           const works = worksByTask.get(task.id) || [];
@@ -637,8 +652,7 @@
           ]);
         }),
         this.assignments?.length === 0 && el('p', { class: 'exam-detail', text: 'Nema zadataka za izabrane filtere.' }),
-      ] : [el('p', { class: 'exam-detail', text: 'Izaberite predmet.' })]);
-      return [results, publish];
+      ].filter(Boolean);
     }
 
     // Ucitava zadatke i predaje prema izboru nastavnika.
@@ -664,16 +678,25 @@
       return Object.fromEntries(Object.entries({ rokId, terminId, grupaId, ...this.filters }).filter(([, value]) => value));
     }
 
-    filter(label, key, items, name) {
-      const input = select(items, name, this.filters[key], 'Svi');
-      input.addEventListener('change', () => this.run(async () => {
-        this.filters[key] = Number(input.value) || undefined;
+    teacherFilters(update) {
+      const room = select(this.rooms || [], (item) => item.naziv, this.filters.ucionicaId, 'Svi');
+      room.addEventListener('change', () => this.run(async () => {
+        this.filters.ucionicaId = Number(room.value) || undefined;
         this.results = null;
         this.render();
         await this.loadTeacherReview();
         this.render();
       }));
-      return field(label, input);
+      return el('div', { class: 'exam-grid' }, [
+        field('Učionica', room),
+        ...studentCriteria.map(([caption, key, , maxlength]) => field(caption, el('input', {
+          maxlength, inputmode: key === 'smer' ? undefined : 'numeric', value: this.studentSearch[key] || '',
+          oninput: (event) => {
+            this.studentSearch[key] = event.target.value;
+            update();
+          },
+        }))),
+      ]);
     }
 
     // Nastavnik bira lokalni projekat i objavljuje ga grupi.

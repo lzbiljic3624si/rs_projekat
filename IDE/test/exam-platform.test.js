@@ -136,6 +136,11 @@ test('professor can open filtered assignments and manage comments on read-only s
         return new Response(null, { status: 204 });
       case '/api/zadaci/5/download': return new Response(zip('// starter'));
       case '/api/rad/8/download': return new Response(zip('// submitted'));
+      case '/api/rad/predmet/4/resenja.zip':
+        assert.deepEqual(Object.fromEntries(url.searchParams), {
+          rokId: '1', ucionicaId: '3', smer: 'si', brojIndeksa: '36', godinaUpisa: '2024',
+        });
+        return new Response(zip('// filtered'));
       case '/api/komentar/rad/8':
         assert.equal(request.method, 'POST');
         assert.deepEqual(JSON.parse(request.body), comment);
@@ -159,6 +164,9 @@ test('professor can open filtered assignments and manage comments on read-only s
   const exam = new ExamPlatform({ workspace, dataPath: () => root, fetcher });
   assert.equal((await exam.login('profesor@example.com', 'password')).uloga, 'PROFESOR');
   assert.deepEqual(await exam.request('GET', '/zadaci/predmet/4?rokId=1&grupaId=3'), [{ id: 5 }]);
+  const archive = path.join(root, 'resenja.zip');
+  await exam.download(4, { rokId: 1, ucionicaId: 3, smer: 'si', brojIndeksa: '36', godinaUpisa: '2024' }, archive);
+  assert.equal(Buffer.from(unzipSync(await fs.readFile(archive))['src/Main.java']).toString(), '// filtered');
   assert.deepEqual(await exam.request('GET', '/prijave/predmet/4/rok/1'), [{ id: 11 }]);
   assert.deepEqual(await exam.request('POST', '/prijave/predmet/4/rok/1/spisak',
     { emailovi: ['ana@test.rs'] }), [{ id: 11 }]);

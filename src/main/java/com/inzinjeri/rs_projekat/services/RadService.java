@@ -25,6 +25,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.ArrayList;
+import java.util.Locale;
 
 /** Zivotni ciklus rada: preuzimanje, cuvanje, predaja i ocenjivanje. */
 @Service
@@ -43,13 +44,30 @@ public class RadService {
     public record PocetakRada(RadResponse rad, String izvorniCommit, String nazivFoldera,
                               Instant krajTermina, Instant krajPredaje, Instant vremeServera) {}
 
-    public record DodatniFilteri(Long rokId, Long ucionicaId, Long studentId) {
+    public record DodatniFilteri(Long rokId, Long ucionicaId, Long studentId,
+                               String smer, String brojIndeksa, String godinaUpisa) {
+        public DodatniFilteri(Long rokId, Long ucionicaId, Long studentId) {
+            this(rokId, ucionicaId, studentId, null, null, null);
+        }
+
         boolean odgovara(Rad rad) {
-            if (rokId == null && ucionicaId == null && studentId == null) return true;
-            var termin = rad.getZadatak().getGrupa().getTermin();
-            return (rokId == null || termin.getRok() != null && rokId.equals(termin.getRok().getId()))
-                    && (ucionicaId == null || termin.getUcionica() != null && ucionicaId.equals(termin.getUcionica().getId()))
-                    && (studentId == null || rad.getStudent() != null && studentId.equals(rad.getStudent().getId()));
+            if (rokId != null || ucionicaId != null) {
+                var termin = rad.getZadatak().getGrupa().getTermin();
+                if (rokId != null && (termin.getRok() == null || !rokId.equals(termin.getRok().getId()))) return false;
+                if (ucionicaId != null && (termin.getUcionica() == null || !ucionicaId.equals(termin.getUcionica().getId()))) return false;
+            }
+            Student student = rad.getStudent();
+            if (studentId != null && (student == null || !studentId.equals(student.getId()))) return false;
+            String indeks = student == null ? null : student.getBrIndeksa();
+            Integer godina = student == null ? null : student.getGodUpisa();
+            return pocinjeSa(student == null ? null : student.getSmer(), smer)
+                    && pocinjeSa(indeks == null ? null : indeks.split("/", 2)[0], brojIndeksa)
+                    && pocinjeSa(godina == null ? null : godina.toString(), godinaUpisa);
+        }
+
+        private static boolean pocinjeSa(String vrednost, String filter) {
+            return filter == null || filter.isBlank()
+                    || vrednost != null && vrednost.toLowerCase(Locale.ROOT).startsWith(filter.strip().toLowerCase(Locale.ROOT));
         }
     }
 

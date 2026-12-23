@@ -78,6 +78,55 @@ test('profesor bez izabranog roka vidi zadatke, termine i grupe iz svih rokova',
   assert.deepEqual(ids(view.terms), [10]);
 });
 
+test('profesor neposredno filtrira radove po smeru, broju indeksa i godini upisa', async () => {
+  class Element extends EventTarget {
+    children = [];
+    append(child) { this.children.push(child); }
+    replaceChildren(...children) { this.children = children; }
+    setAttribute(key, value) { this[key] = value; }
+  }
+  context.Node = Element;
+  context.document = { createElement: () => new Element() };
+  const task = { id: 7, grupa: { naziv: 'G1', termin: {} } };
+  const students = [
+    { id: 1, smer: 'SI', brIndeksa: '36/2024', godUpisa: 2024 },
+    { id: 2, smer: 'RN', brIndeksa: '36/2024', godUpisa: 2024 },
+    { id: 3, smer: 'SI', brIndeksa: '29/2024', godUpisa: 2024 },
+    { id: 4, smer: 'SI', brIndeksa: '36/2023', godUpisa: 2023 },
+  ];
+  const view = Object.assign(Object.create(VK.ExamView.prototype), {
+    choice: { predmetId: 7, rokId: 2 }, filters: { ucionicaId: 3 }, studentSearch: {},
+    assignments: [task], results: students.map((student) => ({ student, zadatak: task })),
+    workRow: ({ student }) => Object.assign(new Element(), { studentId: student.id }),
+    run: (action) => action(),
+    api: { examDownload: async (_, filters) => { view.downloadFilters = filters; } },
+  });
+  const [section] = view.teacherTools();
+  const [, grid, works] = section.children;
+  assert.equal(section.children.length, 3);
+  const [, smer, broj, godina] = grid.children.map((field) => field.children[1]);
+  const ids = () => works.children.at(-1).children.map(({ studentId }) => studentId).filter(Boolean);
+  const type = (input, value) => {
+    input.value = value;
+    input.dispatchEvent(new Event('input'));
+  };
+  type(smer, ' si ');
+  assert.deepEqual(ids(), [1, 3, 4]);
+  type(broj, '36');
+  assert.deepEqual(ids(), [1, 4]);
+  type(godina, '2024');
+  assert.deepEqual(ids(), [1]);
+  works.children[0].dispatchEvent(new Event('click'));
+  assert.deepEqual({ ...view.downloadFilters }, {
+    rokId: 2, ucionicaId: 3, smer: 'si', brojIndeksa: '36', godinaUpisa: '2024',
+  });
+  type(broj, '2024');
+  assert.deepEqual(ids(), []);
+  assert.equal(works.children.length, 1);
+  type(broj, '');
+  assert.deepEqual(ids(), [1, 3]);
+});
+
 test('promena foldera zatvara stare tabove i čuva nesačuvane', () => {
   const doc = (file, dirty = false) => ({
     path: file, name: VK.basename(file) || 'Bez-imena', savedVersionId: 1, contentListener: { dispose() {} },
