@@ -1,0 +1,30 @@
+<section id="panel" class="panel">
+  <div class="panel-header">
+    <div class="panel-tabs" role="tablist">
+      <button id="panel-tab-problems" class="panel-tab active" role="tab">PROBLEMI <span id="problems-badge" class="badge">0</span></button>
+      <button id="panel-tab-output" class="panel-tab" role="tab">IZLAZ</button>
+      <button id="panel-tab-terminal" class="panel-tab" role="tab" aria-selected="false" aria-controls="terminal-view">TERMINAL</button>
+    </div>
+    <div class="panel-actions">
+      <button id="output-run" class="icon-button run" title="Pokreni (F5)"><i class="codicon codicon-play"></i></button>
+      <button id="output-stop" class="icon-button stop" title="Zaustavi (Shift+F5)" disabled><i class="codicon codicon-debug-stop"></i></button>
+      <button id="output-clear" class="icon-button" title="Obriši izlaz"><i class="codicon codicon-clear-all"></i></button>
+      <button id="panel-close" class="icon-button" title="Sakrij panel (Ctrl+J)"><i class="codicon codicon-close"></i></button>
+    </div>
+  </div>
+  <div id="problems-view" class="panel-view problems-view" role="tabpanel"></div>
+  <div id="output-view" class="panel-view output-view" role="tabpanel" hidden>
+    <pre id="output-log" class="output-log"></pre>
+    <form id="stdin-form" class="stdin-bar" autocomplete="off">
+      <span class="stdin-prompt">stdin ›</span>
+      <input id="stdin-input" type="text" spellcheck="false" disabled
+             placeholder="Pokrenite program (F5), pa ovde kucajte unos i pritisnite Enter">
+      <button id="stdin-eof" type="button" class="text-button" title="Zatvori standardni ulaz (EOF), za programe koji čitaju do kraja ulaza" disabled>EOF</button>
+    </form>
+  </div>
+  <div id="terminal-view" class="panel-view terminal-view" role="tabpanel" aria-labelledby="panel-tab-terminal" hidden>
+    <p id="terminal-status" role="status" hidden></p>
+    <button id="terminal-reopen" class="text-button" type="button" hidden>Pokreni terminal</button>
+    <div id="terminal-screen"></div>
+  </div>
+</section>

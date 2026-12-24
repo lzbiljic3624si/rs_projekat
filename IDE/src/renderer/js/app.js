@@ -8,7 +8,7 @@
  *  i ne traže ih sami — zato su nezavisni i lako zamenljivi.
  *
  *  Redosled:
- *    1. provera preload API-ja (window.electronAPI)
+ *    1. HTML komponente (components/*.html), pa provera preload API-ja (window.electronAPI)
  *    2. učitavanje Monaca i monaco-vim-a (AMD)
  *    3. editor + moduli + komande
  *    4. Explorer sa primerima, prvi fajl, Vim
@@ -22,6 +22,7 @@
   main().catch((err) => showFatal(err));
 
   async function main() {
+    await VK.loadComponents();
     const api = window.electronAPI;
     if (!api) {
       throw new Error(

@@ -395,8 +395,9 @@ test('sve komande iz menija, Vim-a i dugmadi postoje u rendereru', () => {
   for (const id of used) assert.ok(registered.has(id), `komanda '${id}' se koristi, ali nije registrovana u app.js`);
 });
 
-test('index.html: svi <script> i id-jevi koje JS traži postoje', () => {
-  const html = read('src/renderer/index.html');
+test('index.html i components/: svi <script> i id-jevi koje JS traži postoje', () => {
+  const html = read('src/renderer/index.html').replace(/<div data-component="([\w-]+)"><\/div>/g, (_, name) =>
+    read(`src/renderer/components/${name}.html`));
   const scripts = [...html.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]).filter((s) => !s.includes('node_modules'));
   for (const src of scripts) assert.ok(fs.existsSync(path.join(ROOT, 'src/renderer', src)), `nema fajla ${src}`);
   const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]));
@@ -404,7 +405,7 @@ test('index.html: svi <script> i id-jevi koje JS traži postoje', () => {
   const jsFiles = fs.readdirSync(jsDir, { recursive: true }).filter((f) => f.endsWith('.js'));
   for (const file of jsFiles) {
     for (const m of fs.readFileSync(path.join(jsDir, file), 'utf8').matchAll(/VK\.\$\('([\w-]+)'\)/g)) {
-      assert.ok(ids.has(m[1]), `${file} traži #${m[1]}, a toga nema u index.html`);
+      assert.ok(ids.has(m[1]), `${file} traži #${m[1]}, a toga nema u index.html ni u components/`);
     }
   }
 });

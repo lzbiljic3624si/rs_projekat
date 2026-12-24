@@ -1,0 +1,23 @@
+<!-- ===== Statusna traka (Vim "airline" levo + VS Code informacije desno) ===== -->
+<footer id="statusbar" class="statusbar">
+  <div class="statusbar-left">
+    <button id="sb-vim" class="sb-item sb-mode" data-mode="off" title="Klik: uključi/isključi Vim mod">VIM</button>
+    <button id="sb-problems" class="sb-item" title="Problemi (Ctrl+Shift+M)">
+      <i class="codicon codicon-error"></i><span id="sb-errors">0</span>
+      <i class="codicon codicon-warning"></i><span id="sb-warnings">0</span>
+      <i class="codicon codicon-info"></i><span id="sb-infos">0</span>
+    </button>
+    <button id="sb-javac" class="sb-item" title="Status JDK-a (klik: provera okruženja)">javac …</button>
+    <span id="sb-run" class="sb-item sb-run" hidden><i class="codicon codicon-sync spin"></i><span id="sb-run-text">Radi…</span></span>
+  </div>
+  <div class="statusbar-right">
+    <span id="exam-clock" class="sb-item exam-clock" hidden></span>
+    <span id="exam-save-state" class="sb-item" role="status" hidden></span>
+    <span id="sb-position" class="sb-item">Red 1, Kol 1</span>
+    <span id="sb-indent" class="sb-item">Razmaci: 4</span>
+    <span class="sb-item">UTF-8</span>
+    <span id="sb-eol" class="sb-item">LF</span>
+    <span id="sb-language" class="sb-item">—</span>
+    <span id="sb-presenter" class="sb-item sb-presenter" hidden>PREZENTACIJA</span>
+  </div>
+</footer>
